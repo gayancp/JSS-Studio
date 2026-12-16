@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Save } from 'lucide-react';
+import { ArrowLeft, Plus, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import PageHeader from '../components/ui/PageHeader';
@@ -9,9 +9,11 @@ import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
 import Textarea from '../components/ui/Textarea';
+import Modal from '../components/ui/Modal';
 import {
     useEmployee, useCreateEmployee, useUpdateEmployee,
-    useDepartments, useDesignations, useShifts, useSalaryStructures,
+    useDepartments, useCreateDepartment, useDesignations, useCreateDesignation,
+    useShifts, useCreateShift, useSalaryStructures,
 } from '../features/hr/useHr';
 
 const tabs = [
@@ -30,11 +32,16 @@ export default function EmployeeFormPage() {
 
     const createMutation = useCreateEmployee();
     const updateMutation = useUpdateEmployee();
+    const createDepartment = useCreateDepartment();
+    const createDesignation = useCreateDesignation();
+    const createShift = useCreateShift();
     const { data: existingData } = useEmployee(id);
     const { data: deptsData } = useDepartments();
     const { data: designationsData } = useDesignations();
     const { data: shiftsData } = useShifts();
     const { data: structuresData } = useSalaryStructures({ isActive: 'true' });
+    const [quickAddType, setQuickAddType] = useState(null);
+    const [quickAddForm, setQuickAddForm] = useState({});
 
     const [form, setForm] = useState({
         firstName: '', lastName: '', gender: '', dateOfBirth: '', nationalIdNumber: '',
@@ -97,37 +104,105 @@ export default function EmployeeFormPage() {
         });
     };
 
-    const submit = async () => {
+    const submit = () => {
         if (!form.firstName || !form.lastName || !form.dateOfJoining) {
             toast.error('First name, last name and date of joining are required');
             setTab('basic');
             return;
         }
-        try {
-            const payload = {
-                ...form,
-                basicSalary: +form.basicSalary || 0,
-                commissionRate: +form.commissionRate || 0,
-                departmentId: form.departmentId || undefined,
-                designationId: form.designationId || undefined,
-                reportsToId: form.reportsToId || undefined,
-                workShift: form.workShift || undefined,
-                salaryStructureId: form.salaryStructureId || undefined,
-            };
-            if (isEdit) {
-                await updateMutation.mutateAsync({ id, data: payload });
-                navigate(`/employees/${id}`);
-            } else {
-                const result = await createMutation.mutateAsync(payload);
-                navigate(`/employees/${result.data._id}`);
+        const payload = {
+            ...form,
+            basicSalary: +form.basicSalary || 0,
+            commissionRate: +form.commissionRate || 0,
+            departmentId: form.departmentId || undefined,
+            designationId: form.designationId || undefined,
+            reportsToId: form.reportsToId || undefined,
+            workShift: form.workShift || undefined,
+            salaryStructureId: form.salaryStructureId || undefined,
+            probationEndDate: form.employmentType === 'permanent'
+                ? undefined
+                : form.probationEndDate || undefined,
+        };
+        if (isEdit) {
+            updateMutation.mutate({ id, data: payload }, {
+                onSuccess: () => navigate(`/employees/${id}`),
+            });
+        } else {
+            createMutation.mutate(payload, {
+                onSuccess: (result) => navigate(`/employees/${result.data._id}`),
+            });
+        }
+    };
+
+    const openQuickAdd = (type) => {
+        setQuickAddType(type);
+        if (type === 'department') setQuickAddForm({ code: '', name: '' });
+        if (type === 'designation') {
+            setQuickAddForm({ code: '', name: '', departmentId: form.departmentId, level: 1 });
+        }
+        if (type === 'shift') {
+            setQuickAddForm({
+                name: '', code: '', startTime: '08:00', endTime: '17:00',
+                breakMinutes: 60, graceMinutes: 15,
+            });
+        }
+    };
+
+    const saveQuickAdd = () => {
+        if (quickAddType === 'department') {
+            if (!quickAddForm.code || !quickAddForm.name) {
+                toast.error('Department code and name are required');
+                return;
             }
-        } catch { }
+            createDepartment.mutate(quickAddForm, {
+                onSuccess: (result) => {
+                    update('departmentId', result.data._id);
+                    setQuickAddType(null);
+                },
+            });
+        } else if (quickAddType === 'designation') {
+            if (!quickAddForm.code || !quickAddForm.name) {
+                toast.error('Designation code and name are required');
+                return;
+            }
+            createDesignation.mutate({
+                ...quickAddForm,
+                departmentId: quickAddForm.departmentId || undefined,
+                level: +quickAddForm.level || 1,
+            }, {
+                onSuccess: (result) => {
+                    update('designationId', result.data._id);
+                    setQuickAddType(null);
+                },
+            });
+        } else if (quickAddType === 'shift') {
+            if (!quickAddForm.name || !quickAddForm.startTime || !quickAddForm.endTime) {
+                toast.error('Shift name and times are required');
+                return;
+            }
+            createShift.mutate({
+                ...quickAddForm,
+                breakMinutes: +quickAddForm.breakMinutes || 0,
+                graceMinutes: +quickAddForm.graceMinutes || 0,
+            }, {
+                onSuccess: (result) => {
+                    update('workShift', result.data._id);
+                    setQuickAddType(null);
+                },
+            });
+        }
     };
 
     const deptOptions = (deptsData?.data || []).map((d) => ({ value: d._id, label: d.name }));
     const designationOptions = (designationsData?.data || []).map((d) => ({ value: d._id, label: d.name }));
     const shiftOptions = (shiftsData?.data || []).map((s) => ({ value: s._id, label: s.name }));
     const structureOptions = (structuresData?.data || []).map((s) => ({ value: s._id, label: s.name }));
+    const quickAddTitles = {
+        department: 'Add Department',
+        designation: 'Add Designation',
+        shift: 'Add Shift',
+    };
+    const quickAddPending = createDepartment.isPending || createDesignation.isPending || createShift.isPending;
 
     return (
         <div>
@@ -216,10 +291,22 @@ export default function EmployeeFormPage() {
                     {tab === 'employment' && (
                         <>
                             <div className="grid grid-cols-2 gap-4">
-                                <Select label="Department" placeholder="Select..." options={deptOptions}
-                                    value={form.departmentId} onChange={(e) => update('departmentId', e.target.value)} />
-                                <Select label="Designation" placeholder="Select..." options={designationOptions}
-                                    value={form.designationId} onChange={(e) => update('designationId', e.target.value)} />
+                                <div>
+                                    <Select label="Department" placeholder="Select..." options={deptOptions}
+                                        value={form.departmentId} onChange={(e) => update('departmentId', e.target.value)} />
+                                    <Button type="button" variant="ghost" size="sm" className="mt-1"
+                                        onClick={() => openQuickAdd('department')}>
+                                        <Plus size={14} className="mr-1" /> Add Department
+                                    </Button>
+                                </div>
+                                <div>
+                                    <Select label="Designation" placeholder="Select..." options={designationOptions}
+                                        value={form.designationId} onChange={(e) => update('designationId', e.target.value)} />
+                                    <Button type="button" variant="ghost" size="sm" className="mt-1"
+                                        onClick={() => openQuickAdd('designation')}>
+                                        <Plus size={14} className="mr-1" /> Add Designation
+                                    </Button>
+                                </div>
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <Select label="Employment Type"
@@ -231,17 +318,28 @@ export default function EmployeeFormPage() {
                                         { value: 'part_time', label: 'Part-time' },
                                         { value: 'consultant', label: 'Consultant' },
                                     ]}
-                                    value={form.employmentType} onChange={(e) => update('employmentType', e.target.value)} />
+                                    value={form.employmentType} onChange={(e) => {
+                                        update('employmentType', e.target.value);
+                                        if (e.target.value === 'permanent') update('probationEndDate', '');
+                                    }} />
                                 <Input label="Date of Joining" required type="date" value={form.dateOfJoining}
                                     onChange={(e) => update('dateOfJoining', e.target.value)} />
                             </div>
-                            <div className="grid grid-cols-3 gap-4">
-                                <Input label="Probation End Date" type="date" value={form.probationEndDate}
-                                    onChange={(e) => update('probationEndDate', e.target.value)} />
+                            <div className={`grid ${form.employmentType === 'permanent' ? 'grid-cols-2' : 'grid-cols-3'} gap-4`}>
+                                {form.employmentType !== 'permanent' && (
+                                    <Input label="Probation End Date" type="date" value={form.probationEndDate}
+                                        onChange={(e) => update('probationEndDate', e.target.value)} />
+                                )}
                                 <Input label="Work Location" value={form.workLocation}
                                     onChange={(e) => update('workLocation', e.target.value)} />
-                                <Select label="Work Shift" placeholder="Select..." options={shiftOptions}
-                                    value={form.workShift} onChange={(e) => update('workShift', e.target.value)} />
+                                <div>
+                                    <Select label="Work Shift" placeholder="Select..." options={shiftOptions}
+                                        value={form.workShift} onChange={(e) => update('workShift', e.target.value)} />
+                                    <Button type="button" variant="ghost" size="sm" className="mt-1"
+                                        onClick={() => openQuickAdd('shift')}>
+                                        <Plus size={14} className="mr-1" /> Add Shift
+                                    </Button>
+                                </div>
                             </div>
                             <Select label="Status"
                                 options={[
@@ -305,6 +403,63 @@ export default function EmployeeFormPage() {
                     </Button>
                 </div>
             </Card>
+
+            <Modal isOpen={!!quickAddType} onClose={() => setQuickAddType(null)}
+                title={quickAddTitles[quickAddType]} size="md">
+                <div className="p-6 space-y-4">
+                    {quickAddType === 'department' && (
+                        <div className="grid grid-cols-2 gap-4">
+                            <Input label="Code" required value={quickAddForm.code || ''}
+                                onChange={(e) => setQuickAddForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))} />
+                            <Input label="Name" required value={quickAddForm.name || ''}
+                                onChange={(e) => setQuickAddForm((f) => ({ ...f, name: e.target.value }))} />
+                        </div>
+                    )}
+                    {quickAddType === 'designation' && (
+                        <>
+                            <div className="grid grid-cols-2 gap-4">
+                                <Input label="Code" required value={quickAddForm.code || ''}
+                                    onChange={(e) => setQuickAddForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))} />
+                                <Input label="Name" required value={quickAddForm.name || ''}
+                                    onChange={(e) => setQuickAddForm((f) => ({ ...f, name: e.target.value }))} />
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <Select label="Department" placeholder="None" options={deptOptions}
+                                    value={quickAddForm.departmentId || ''}
+                                    onChange={(e) => setQuickAddForm((f) => ({ ...f, departmentId: e.target.value }))} />
+                                <Input label="Level" type="number" min="1" max="10" value={quickAddForm.level || 1}
+                                    onChange={(e) => setQuickAddForm((f) => ({ ...f, level: e.target.value }))} />
+                            </div>
+                        </>
+                    )}
+                    {quickAddType === 'shift' && (
+                        <>
+                            <div className="grid grid-cols-2 gap-4">
+                                <Input label="Name" required value={quickAddForm.name || ''}
+                                    onChange={(e) => setQuickAddForm((f) => ({ ...f, name: e.target.value }))} />
+                                <Input label="Code" value={quickAddForm.code || ''}
+                                    onChange={(e) => setQuickAddForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))} />
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <Input label="Start Time" required type="time" value={quickAddForm.startTime || ''}
+                                    onChange={(e) => setQuickAddForm((f) => ({ ...f, startTime: e.target.value }))} />
+                                <Input label="End Time" required type="time" value={quickAddForm.endTime || ''}
+                                    onChange={(e) => setQuickAddForm((f) => ({ ...f, endTime: e.target.value }))} />
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <Input label="Break (minutes)" type="number" min="0" value={quickAddForm.breakMinutes ?? 60}
+                                    onChange={(e) => setQuickAddForm((f) => ({ ...f, breakMinutes: e.target.value }))} />
+                                <Input label="Grace (minutes)" type="number" min="0" value={quickAddForm.graceMinutes ?? 15}
+                                    onChange={(e) => setQuickAddForm((f) => ({ ...f, graceMinutes: e.target.value }))} />
+                            </div>
+                        </>
+                    )}
+                </div>
+                <div className="flex justify-end gap-2 px-6 py-4 border-t bg-gray-50">
+                    <Button variant="outline" onClick={() => setQuickAddType(null)}>Cancel</Button>
+                    <Button variant="primary" onClick={saveQuickAdd} loading={quickAddPending}>Create</Button>
+                </div>
+            </Modal>
         </div>
     );
 }
