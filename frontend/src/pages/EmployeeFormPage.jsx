@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Save } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Minus, Plus, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import PageHeader from '../components/ui/PageHeader';
@@ -10,11 +10,68 @@ import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
 import Textarea from '../components/ui/Textarea';
 import Modal from '../components/ui/Modal';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
 import {
     useEmployee, useCreateEmployee, useUpdateEmployee,
     useDepartments, useCreateDepartment, useDesignations, useCreateDesignation,
-    useShifts, useCreateShift, useSalaryStructures,
+    useDeleteDepartment, useDeleteDesignation, useShifts, useCreateShift,
+    useDeleteShift, useSalaryStructures,
 } from '../features/hr/useHr';
+
+function ManageableSelect({ label, placeholder, options, value, onChange, onAdd, onDelete }) {
+    const [isOpen, setIsOpen] = useState(false);
+    const containerRef = useRef(null);
+    const selectedOption = options.find((option) => option.value === value);
+
+    useEffect(() => {
+        const closeOnOutsideClick = (event) => {
+            if (!containerRef.current?.contains(event.target)) setIsOpen(false);
+        };
+        document.addEventListener('pointerdown', closeOnOutsideClick);
+        return () => document.removeEventListener('pointerdown', closeOnOutsideClick);
+    }, []);
+
+    return (
+        <div className="relative w-full" ref={containerRef}>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+            <button type="button" aria-haspopup="listbox" aria-expanded={isOpen}
+                onClick={() => setIsOpen((open) => !open)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-left flex items-center justify-between focus:outline-none focus:ring-2 focus:border-primary-500 focus:ring-primary-200">
+                <span className={selectedOption ? 'text-gray-900' : 'text-gray-500'}>
+                    {selectedOption?.label || placeholder}
+                </span>
+                <ChevronDown size={16} className="text-gray-500" />
+            </button>
+            {isOpen && (
+                <div role="listbox" className="absolute z-20 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg">
+                    <div className="max-h-56 overflow-y-auto py-1">
+                        {options.length ? options.map((option) => (
+                            <div key={option.value} className="flex items-center px-2 hover:bg-gray-50">
+                                <button type="button" role="option" aria-selected={value === option.value}
+                                    onClick={() => { onChange(option.value); setIsOpen(false); }}
+                                    className="min-w-0 flex-1 truncate py-2 text-left text-sm text-gray-700">
+                                    {option.label}
+                                </button>
+                                <button type="button" aria-label={`Delete ${option.label}`}
+                                    title={`Delete ${option.label}`}
+                                    onClick={() => onDelete(option)}
+                                    className="ml-2 rounded p-1.5 text-red-600 hover:bg-red-50">
+                                    <Minus size={16} />
+                                </button>
+                            </div>
+                        )) : (
+                            <p className="px-3 py-2 text-sm text-gray-500">No items yet</p>
+                        )}
+                    </div>
+                    <button type="button" onClick={() => { setIsOpen(false); onAdd(); }}
+                        className="flex w-full items-center border-t border-gray-200 px-3 py-2 text-left text-sm font-medium text-primary-700 hover:bg-primary-50">
+                        <Plus size={15} className="mr-2" /> Add {label}
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+}
 
 const tabs = [
     { id: 'basic', label: 'Basic Info' },
@@ -35,6 +92,9 @@ export default function EmployeeFormPage() {
     const createDepartment = useCreateDepartment();
     const createDesignation = useCreateDesignation();
     const createShift = useCreateShift();
+    const deleteDepartment = useDeleteDepartment();
+    const deleteDesignation = useDeleteDesignation();
+    const deleteShift = useDeleteShift();
     const { data: existingData } = useEmployee(id);
     const { data: deptsData } = useDepartments();
     const { data: designationsData } = useDesignations();
@@ -42,6 +102,7 @@ export default function EmployeeFormPage() {
     const { data: structuresData } = useSalaryStructures({ isActive: 'true' });
     const [quickAddType, setQuickAddType] = useState(null);
     const [quickAddForm, setQuickAddForm] = useState({});
+    const [deletingOption, setDeletingOption] = useState(null);
 
     const [form, setForm] = useState({
         firstName: '', lastName: '', gender: '', dateOfBirth: '', nationalIdNumber: '',
@@ -203,6 +264,23 @@ export default function EmployeeFormPage() {
         shift: 'Add Shift',
     };
     const quickAddPending = createDepartment.isPending || createDesignation.isPending || createShift.isPending;
+    const deletePending = deleteDepartment.isPending || deleteDesignation.isPending || deleteShift.isPending;
+
+    const confirmDeleteOption = () => {
+        if (!deletingOption) return;
+        const { type, option } = deletingOption;
+        const mutation = type === 'department'
+            ? deleteDepartment
+            : type === 'designation' ? deleteDesignation : deleteShift;
+        const field = type === 'department' ? 'departmentId'
+            : type === 'designation' ? 'designationId' : 'workShift';
+        mutation.mutate(option.value, {
+            onSuccess: () => {
+                if (form[field] === option.value) update(field, '');
+                setDeletingOption(null);
+            },
+        });
+    };
 
     return (
         <div>
@@ -291,22 +369,16 @@ export default function EmployeeFormPage() {
                     {tab === 'employment' && (
                         <>
                             <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <Select label="Department" placeholder="Select..." options={deptOptions}
-                                        value={form.departmentId} onChange={(e) => update('departmentId', e.target.value)} />
-                                    <Button type="button" variant="ghost" size="sm" className="mt-1"
-                                        onClick={() => openQuickAdd('department')}>
-                                        <Plus size={14} className="mr-1" /> Add Department
-                                    </Button>
-                                </div>
-                                <div>
-                                    <Select label="Designation" placeholder="Select..." options={designationOptions}
-                                        value={form.designationId} onChange={(e) => update('designationId', e.target.value)} />
-                                    <Button type="button" variant="ghost" size="sm" className="mt-1"
-                                        onClick={() => openQuickAdd('designation')}>
-                                        <Plus size={14} className="mr-1" /> Add Designation
-                                    </Button>
-                                </div>
+                                <ManageableSelect label="Department" placeholder="Select..."
+                                    options={deptOptions} value={form.departmentId}
+                                    onChange={(value) => update('departmentId', value)}
+                                    onAdd={() => openQuickAdd('department')}
+                                    onDelete={(option) => setDeletingOption({ type: 'department', option })} />
+                                <ManageableSelect label="Designation" placeholder="Select..."
+                                    options={designationOptions} value={form.designationId}
+                                    onChange={(value) => update('designationId', value)}
+                                    onAdd={() => openQuickAdd('designation')}
+                                    onDelete={(option) => setDeletingOption({ type: 'designation', option })} />
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <Select label="Employment Type"
@@ -332,14 +404,11 @@ export default function EmployeeFormPage() {
                                 )}
                                 <Input label="Work Location" value={form.workLocation}
                                     onChange={(e) => update('workLocation', e.target.value)} />
-                                <div>
-                                    <Select label="Work Shift" placeholder="Select..." options={shiftOptions}
-                                        value={form.workShift} onChange={(e) => update('workShift', e.target.value)} />
-                                    <Button type="button" variant="ghost" size="sm" className="mt-1"
-                                        onClick={() => openQuickAdd('shift')}>
-                                        <Plus size={14} className="mr-1" /> Add Shift
-                                    </Button>
-                                </div>
+                                <ManageableSelect label="Work Shift" placeholder="Select..."
+                                    options={shiftOptions} value={form.workShift}
+                                    onChange={(value) => update('workShift', value)}
+                                    onAdd={() => openQuickAdd('shift')}
+                                    onDelete={(option) => setDeletingOption({ type: 'shift', option })} />
                             </div>
                             <Select label="Status"
                                 options={[
@@ -460,6 +529,12 @@ export default function EmployeeFormPage() {
                     <Button variant="primary" onClick={saveQuickAdd} loading={quickAddPending}>Create</Button>
                 </div>
             </Modal>
+
+            <ConfirmDialog isOpen={!!deletingOption} onClose={() => setDeletingOption(null)}
+                onConfirm={confirmDeleteOption} loading={deletePending}
+                title={`Delete ${deletingOption?.type || 'item'}`}
+                message={`Delete "${deletingOption?.option.label}"? This item will no longer be available for employees.`}
+                confirmText="Delete" />
         </div>
     );
 }
