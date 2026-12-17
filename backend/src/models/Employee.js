@@ -90,6 +90,8 @@ const employeeSchema = new mongoose.Schema({
         paternity: { type: Number, default: 3 },
         unpaid: { type: Number, default: 0 },
     },
+    leaveRequestLock: { type: mongoose.Schema.Types.ObjectId, default: null, select: false },
+    leaveRequestLockUntil: { type: Date, default: null, select: false },
 
     // Skills and qualifications
     skills: [String],

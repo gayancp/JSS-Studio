@@ -52,6 +52,7 @@ const payslipSchema = new mongoose.Schema({
     },
     paidAt: Date,
     paymentReference: String,
+    reviewFlags: { type: [String], default: [] },
 
     notes: String,
 }, { _id: true });

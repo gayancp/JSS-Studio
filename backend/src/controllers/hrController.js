@@ -1,4 +1,5 @@
 import asyncHandler from 'express-async-handler';
+import mongoose from 'mongoose';
 import Department from '../models/Department.js';
 import Designation from '../models/Designation.js';
 import Employee from '../models/Employee.js';
@@ -7,6 +8,11 @@ import Attendance from '../models/Attendance.js';
 import LeaveRequest from '../models/LeaveRequest.js';
 import Holiday from '../models/Holiday.js';
 import SalaryStructure from '../models/SalaryStructure.js';
+import AttendancePolicy from '../models/AttendancePolicy.js';
+import LeavePolicy from '../models/LeavePolicy.js';
+import { colomboDateKey, resolvePolicy } from '../services/policyCalculations.js';
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // ============================================================
 // DEPARTMENTS
@@ -105,12 +111,13 @@ export const getEmployees = asyncHandler(async (req, res) => {
 
     const filter = {};
     if (search) {
+        const safeSearch = escapeRegex(String(search).trim().slice(0, 100));
         filter.$or = [
-            { firstName: { $regex: search, $options: 'i' } },
-            { lastName: { $regex: search, $options: 'i' } },
-            { employeeCode: { $regex: search, $options: 'i' } },
-            { email: { $regex: search, $options: 'i' } },
-            { phone: { $regex: search, $options: 'i' } },
+            { firstName: { $regex: safeSearch, $options: 'i' } },
+            { lastName: { $regex: safeSearch, $options: 'i' } },
+            { fullName: { $regex: safeSearch, $options: 'i' } },
+            { employeeCode: { $regex: safeSearch, $options: 'i' } },
+            { email: { $regex: safeSearch, $options: 'i' } },
         ];
     }
     if (departmentId) filter.departmentId = departmentId;
@@ -118,7 +125,9 @@ export const getEmployees = asyncHandler(async (req, res) => {
     if (status) filter.status = status;
     if (employmentType) filter.employmentType = employmentType;
 
-    const skip = (Number(page) - 1) * Number(limit);
+    const pageNumber = Math.max(1, Number(page) || 1);
+    const pageSize = Math.min(500, Math.max(1, Number(limit) || 20));
+    const skip = (pageNumber - 1) * pageSize;
     const sortObj = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
 
     const [employees, total] = await Promise.all([
@@ -126,13 +135,13 @@ export const getEmployees = asyncHandler(async (req, res) => {
             .populate('departmentId', 'name code')
             .populate('designationId', 'name code')
             .populate('reportsToId', 'firstName lastName employeeCode')
-            .sort(sortObj).skip(skip).limit(Number(limit)),
+            .sort(sortObj).skip(skip).limit(pageSize),
         Employee.countDocuments(filter),
     ]);
 
     res.json({
         success: true, count: employees.length, total,
-        page: Number(page), totalPages: Math.ceil(total / Number(limit)),
+        page: pageNumber, totalPages: Math.ceil(total / pageSize),
         data: employees,
     });
 });
@@ -199,6 +208,40 @@ export const deleteShift = asyncHandler(async (req, res) => {
 // ATTENDANCE
 // ============================================================
 
+const parseColomboDateTime = (value) => {
+    if (typeof value !== 'string' || /(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return value;
+    const match = value.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?$/);
+    return match ? new Date(`${match[1]}:${match[2] || '00'}+05:30`) : value;
+};
+
+const calculateWorkedMinutes = async (attendance) => {
+    if (!attendance.checkInTime || !attendance.checkOutTime) {
+        attendance.totalWorkedMinutes = 0;
+        attendance.breakDeducted = true;
+        return;
+    }
+    const elapsed = Math.floor(
+        (new Date(attendance.checkOutTime) - new Date(attendance.checkInTime)) / 60000
+    );
+    if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > 1440) {
+        throw Object.assign(new Error('Check-out must be after check-in within the same shift'), { status: 400 });
+    }
+    let shift = attendance.shiftId;
+    if (shift && !shift.breakMinutes) shift = await Shift.findById(shift).select('breakMinutes');
+    const breakMinutes = Number(shift?.breakMinutes) || 0;
+    attendance.totalWorkedMinutes = Math.max(0, elapsed - breakMinutes);
+    attendance.breakDeducted = true;
+};
+
+const parseOvertimeMinutes = (value) => {
+    if (value === undefined) return undefined;
+    const minutes = Number(value);
+    if (!Number.isFinite(minutes) || minutes < 0) {
+        throw Object.assign(new Error('Overtime minutes must be a non-negative number'), { status: 400 });
+    }
+    return minutes;
+};
+
 /**
  * Mark attendance for one employee (manual entry)
  */
@@ -207,6 +250,7 @@ export const markAttendance = asyncHandler(async (req, res) => {
         employeeId, date, checkInTime, checkOutTime,
         status, shiftId, notes, lateMinutes, overtimeMinutes,
     } = req.body;
+    const overtimeValue = parseOvertimeMinutes(overtimeMinutes);
 
     const emp = await Employee.findById(employeeId);
     if (!emp) { res.status(404); throw new Error('Employee not found'); }
@@ -219,34 +263,49 @@ export const markAttendance = asyncHandler(async (req, res) => {
 
     if (att) {
         // Update
-        if (checkInTime !== undefined) att.checkInTime = checkInTime;
-        if (checkOutTime !== undefined) att.checkOutTime = checkOutTime;
+        if (checkInTime !== undefined) att.checkInTime = parseColomboDateTime(checkInTime);
+        if (checkOutTime !== undefined) att.checkOutTime = parseColomboDateTime(checkOutTime);
         if (status) att.status = status;
         if (shiftId) att.shiftId = shiftId;
         if (notes !== undefined) att.notes = notes;
         if (lateMinutes !== undefined) att.lateMinutes = lateMinutes;
-        if (overtimeMinutes !== undefined) att.overtimeMinutes = overtimeMinutes;
+        if (overtimeValue !== undefined && overtimeValue !== att.overtimeMinutes) {
+            att.overtimeMinutes = overtimeValue;
+            att.overtimeApproved = false;
+            att.overtimeApprovedBy = null;
+            att.overtimeApprovedAt = null;
+        }
     } else {
         att = new Attendance({
             employeeId: emp._id,
             employeeCode: emp.employeeCode,
             employeeName: emp.fullName,
             date: attendanceDate,
-            checkInTime, checkOutTime, status: status || 'present', shiftId,
-            lateMinutes: lateMinutes || 0, overtimeMinutes: overtimeMinutes || 0,
+            checkInTime: parseColomboDateTime(checkInTime),
+            checkOutTime: parseColomboDateTime(checkOutTime),
+            status: status || 'present', shiftId: shiftId || emp.workShift,
+            lateMinutes: lateMinutes || 0, overtimeMinutes: overtimeValue || 0,
             notes,
             markedBy: req.user._id,
         });
     }
 
-    // Calculate worked minutes
-    if (att.checkInTime && att.checkOutTime) {
-        const diff = (new Date(att.checkOutTime) - new Date(att.checkInTime)) / 60000;
-        att.totalWorkedMinutes = Math.max(0, Math.floor(diff));
-    }
-
+    await calculateWorkedMinutes(att);
     await att.save();
     res.status(201).json({ success: true, data: att });
+});
+
+export const approveAttendanceOvertime = asyncHandler(async (req, res) => {
+    const attendance = await Attendance.findById(req.params.id);
+    if (!attendance) { res.status(404); throw new Error('Attendance record not found'); }
+    if (!attendance.overtimeMinutes || attendance.overtimeMinutes <= 0) {
+        res.status(400); throw new Error('No overtime hours are recorded for approval');
+    }
+    attendance.overtimeApproved = true;
+    attendance.overtimeApprovedBy = req.user._id;
+    attendance.overtimeApprovedAt = new Date();
+    await attendance.save();
+    res.json({ success: true, data: attendance });
 });
 
 export const getAttendance = asyncHandler(async (req, res) => {
@@ -322,16 +381,22 @@ export const bulkMarkAttendance = asyncHandler(async (req, res) => {
             });
         }
         att.status = r.status || 'present';
-        att.checkInTime = r.checkInTime;
-        att.checkOutTime = r.checkOutTime;
+        att.checkInTime = parseColomboDateTime(r.checkInTime);
+        att.checkOutTime = parseColomboDateTime(r.checkOutTime);
         att.lateMinutes = r.lateMinutes || 0;
-        att.overtimeMinutes = r.overtimeMinutes || 0;
+        const overtimeValue = parseOvertimeMinutes(r.overtimeMinutes);
+        if (overtimeValue !== undefined) {
+            if (overtimeValue !== att.overtimeMinutes) {
+                att.overtimeApproved = false;
+                att.overtimeApprovedBy = null;
+                att.overtimeApprovedAt = null;
+            }
+            att.overtimeMinutes = overtimeValue;
+        }
+        att.shiftId = r.shiftId || emp.workShift || att.shiftId;
         att.notes = r.notes;
 
-        if (att.checkInTime && att.checkOutTime) {
-            const diff = (new Date(att.checkOutTime) - new Date(att.checkInTime)) / 60000;
-            att.totalWorkedMinutes = Math.max(0, Math.floor(diff));
-        }
+        await calculateWorkedMinutes(att);
         await att.save();
         results.push(att);
     }
@@ -343,6 +408,124 @@ export const bulkMarkAttendance = asyncHandler(async (req, res) => {
 // LEAVE REQUESTS
 // ============================================================
 
+const withEmployeeLeaveLock = async (employeeId, task) => {
+    const token = new mongoose.Types.ObjectId();
+    const expiresAt = new Date(Date.now() + 60000);
+    const locked = await Employee.findOneAndUpdate(
+        {
+            _id: employeeId,
+            $or: [{ leaveRequestLock: null }, { leaveRequestLockUntil: { $lt: new Date() } }],
+        },
+        { $set: { leaveRequestLock: token, leaveRequestLockUntil: expiresAt } },
+        { new: true, select: '_id' }
+    );
+    if (!locked) throw Object.assign(new Error('Another leave request is being processed. Try again shortly.'), { status: 409 });
+    try {
+        return await task();
+    } finally {
+        await Employee.updateOne({ _id: employeeId, leaveRequestLock: token }, {
+            $set: { leaveRequestLock: null, leaveRequestLockUntil: null },
+        });
+    }
+};
+
+const leaveMonthBounds = (date) => {
+    const key = colomboDateKey(date);
+    const [year, month] = key.split('-').map(Number);
+    const nextMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+    return {
+        start: new Date(`${key.slice(0, 7)}-01T00:00:00+05:30`),
+        end: new Date(`${nextMonth}T00:00:00+05:30`),
+    };
+};
+
+const validateLeavePolicyRules = async (employee, leave, excludeId) => {
+    const [leavePolicy, attendancePolicy] = await Promise.all([
+        resolvePolicy(LeavePolicy, employee, leave.fromDate),
+        resolvePolicy(AttendancePolicy, employee, leave.fromDate),
+    ]);
+    const quotaType = leave.leaveType === 'medical' ? 'sick' : leave.leaveType;
+    const quota = (leavePolicy?.quotas || []).find((item) => item.type === quotaType);
+    if (quota?.needsDocument && !String(leave.attachmentUrl || '').trim()) {
+        throw Object.assign(new Error('A supporting document is required for this leave type'), { status: 400 });
+    }
+    if (quota?.needsReason && !String(leave.reason || '').trim()) {
+        throw Object.assign(new Error('A reason is required for this leave type'), { status: 400 });
+    }
+
+    const scheduledHoursPerDay = Number(attendancePolicy?.workingHours?.hoursPerDay) || 8;
+    if (leave.leaveType === 'short_leave' && attendancePolicy) {
+        const hours = Number(leave.durationHours);
+        const maximum = Number(attendancePolicy.rules?.shortLeaveDurationHours) || 0;
+        const maximumSessions = Number(attendancePolicy.rules?.shortLeaveLimitPerMonth) || 0;
+        if (!Number.isFinite(hours) || hours <= 0 || hours > maximum) {
+            throw Object.assign(new Error(`Short leave must be between 0 and ${maximum} hours`), { status: 400 });
+        }
+        const { start, end } = leaveMonthBounds(leave.fromDate);
+        const sessions = await LeaveRequest.countDocuments({
+            employeeId: employee._id,
+            leaveType: 'short_leave',
+            status: { $in: ['pending', 'approved'] },
+            fromDate: { $gte: start, $lt: end },
+            ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+        });
+        if (sessions >= maximumSessions) {
+            throw Object.assign(new Error(`Short leave is limited to ${maximumSessions} sessions per month`), { status: 400 });
+        }
+    }
+    return { scheduledHoursPerDay, attendancePolicy };
+};
+
+const assertNoOverlappingLeave = async ({
+    employeeId, fromDate, toDate, excludeId, isHalfDay, halfDayPeriod,
+}) => {
+    const overlaps = await LeaveRequest.find({
+        employeeId,
+        status: { $in: ['pending', 'approved'] },
+        fromDate: { $lte: toDate },
+        toDate: { $gte: fromDate },
+        ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+    }).select('fromDate toDate isHalfDay halfDayPeriod');
+    const sameDayDifferentSessions = (existing) => isHalfDay && existing.isHalfDay
+        && halfDayPeriod && existing.halfDayPeriod && halfDayPeriod !== existing.halfDayPeriod
+        && colomboDateKey(fromDate) === colomboDateKey(toDate)
+        && colomboDateKey(existing.fromDate) === colomboDateKey(existing.toDate)
+        && colomboDateKey(fromDate) === colomboDateKey(existing.fromDate);
+    if (overlaps.some((existing) => !sameDayDifferentSessions(existing))) {
+        throw Object.assign(new Error('This leave overlaps another pending or approved request'), { status: 409 });
+    }
+};
+
+const countPolicyLeaveDays = async (from, to, policy) => {
+    const fromKey = colomboDateKey(from);
+    const toKey = colomboDateKey(to);
+    const holidays = policy ? await Holiday.find({
+        isActive: true, date: { $gte: from, $lte: to },
+    }).select('date') : [];
+    const holidayKeys = new Set(holidays.map(({ date }) => colomboDateKey(date)));
+    let count = 0;
+    for (let cursor = new Date(`${fromKey}T00:00:00.000Z`);
+        cursor <= new Date(`${toKey}T00:00:00.000Z`);
+        cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+        const key = cursor.toISOString().slice(0, 10);
+        const isWorkday = policy
+            ? policy.workingHours.workDays.includes(cursor.getUTCDay())
+            : true;
+        if (isWorkday && !holidayKeys.has(key)) count += 1;
+    }
+    return count;
+};
+
+const updateEmployeeLeaveBalance = async (employeeId, leave, direction, amount) => {
+    const path = `leaveBalances.${leave.leaveType}`;
+    if (!Employee.schema.path(path) || amount <= 0) return 0;
+    const result = await Employee.updateOne({ _id: employeeId }, { $inc: { [path]: direction * amount } });
+    if (!result.matchedCount) {
+        throw Object.assign(new Error('Employee not found while updating leave balance'), { status: 404 });
+    }
+    return amount;
+};
+
 export const createLeaveRequest = asyncHandler(async (req, res) => {
     const { employeeId, leaveType, fromDate, toDate, ...rest } = req.body;
 
@@ -351,25 +534,50 @@ export const createLeaveRequest = asyncHandler(async (req, res) => {
 
     const from = new Date(fromDate);
     const to = new Date(toDate);
-    const days = rest.isHalfDay ? 0.5 : (Math.floor((to - from) / (1000 * 60 * 60 * 24)) + 1);
+    if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || to < from) {
+        res.status(400); throw new Error('A valid leave date range is required');
+    }
+    const isHalfDay = Boolean(rest.isHalfDay) || leaveType === 'half_day';
+    const durationHours = rest.durationHours === undefined ? undefined : Number(rest.durationHours);
+    if ((isHalfDay || leaveType === 'short_leave') && colomboDateKey(from) !== colomboDateKey(to)) {
+        res.status(400); throw new Error('Half-day and short leave requests must cover one date');
+    }
+    if (!String(rest.reason || '').trim()) { res.status(400); throw new Error('A leave reason is required'); }
 
-    // Check balance (warn but don't block — admin can override)
-    const balance = emp.leaveBalances?.[leaveType] || 0;
-
-    const leave = new LeaveRequest({
-        employeeId: emp._id,
-        employeeCode: emp.employeeCode,
-        employeeName: emp.fullName,
-        leaveType, fromDate: from, toDate: to, numberOfDays: days,
-        ...rest,
-        createdBy: req.user._id,
+    const result = await withEmployeeLeaveLock(emp._id, async () => {
+        const leaveDraft = {
+            employeeId: emp._id, leaveType, fromDate: from, toDate: to, isHalfDay,
+            halfDayPeriod: rest.halfDayPeriod, reason: String(rest.reason).trim(),
+            attachmentUrl: rest.attachmentUrl, durationHours,
+        };
+        const { scheduledHoursPerDay, attendancePolicy } = await validateLeavePolicyRules(emp, leaveDraft);
+        await assertNoOverlappingLeave({
+            employeeId: emp._id, fromDate: from, toDate: to,
+            isHalfDay, halfDayPeriod: rest.halfDayPeriod,
+        });
+        const days = leaveType === 'short_leave'
+            ? durationHours / scheduledHoursPerDay
+            : isHalfDay ? 0.5 : await countPolicyLeaveDays(from, to, attendancePolicy);
+        if (!Number.isFinite(days) || days <= 0) {
+            res.status(400); throw new Error('The request does not include scheduled workdays');
+        }
+        const balance = emp.leaveBalances?.[leaveType];
+        const leave = new LeaveRequest({
+            ...leaveDraft,
+            employeeCode: emp.employeeCode,
+            employeeName: emp.fullName,
+            scheduledHoursPerDay,
+            numberOfDays: days,
+            createdBy: req.user._id,
+        });
+        await leave.save();
+        return {
+            leave,
+            warning: Number.isFinite(balance) && days > balance
+                ? `Requested ${days} days exceeds balance of ${balance}` : undefined,
+        };
     });
-    await leave.save();
-
-    res.status(201).json({
-        success: true, data: leave,
-        warning: days > balance ? `Requested ${days} days exceeds balance of ${balance}` : undefined,
-    });
+    res.status(201).json({ success: true, data: result.leave, warning: result.warning });
 });
 
 export const getLeaveRequests = asyncHandler(async (req, res) => {
@@ -409,61 +617,116 @@ export const getLeaveRequests = asyncHandler(async (req, res) => {
 export const approveLeaveRequest = asyncHandler(async (req, res) => {
     const leave = await LeaveRequest.findById(req.params.id);
     if (!leave) { res.status(404); throw new Error('Leave not found'); }
-    if (leave.status !== 'pending') {
-        res.status(400); throw new Error(`Cannot approve leave with status '${leave.status}'`);
-    }
-
-    leave.status = 'approved';
-    leave.approvedBy = req.user._id;
-    leave.approvedAt = new Date();
-    await leave.save();
-
-    // Deduct from employee balance
-    const emp = await Employee.findById(leave.employeeId);
-    if (emp) {
-        emp.leaveBalances = emp.leaveBalances || {};
-        const current = emp.leaveBalances[leave.leaveType] || 0;
-        emp.leaveBalances[leave.leaveType] = Math.max(0, current - leave.numberOfDays);
-        await emp.save();
-    }
-
-    res.json({ success: true, data: leave });
+    const approved = await withEmployeeLeaveLock(leave.employeeId, async () => {
+        const pending = await LeaveRequest.findOne({ _id: leave._id, status: 'pending' });
+        if (!pending) {
+            res.status(409);
+            throw new Error('This leave request has already been actioned');
+        }
+        const employee = await Employee.findById(pending.employeeId);
+        if (!employee) { res.status(404); throw new Error('Employee not found'); }
+        await validateLeavePolicyRules(employee, pending, pending._id);
+        await assertNoOverlappingLeave({
+            employeeId: pending.employeeId,
+            fromDate: pending.fromDate,
+            toDate: pending.toDate,
+            excludeId: pending._id,
+            isHalfDay: pending.isHalfDay,
+            halfDayPeriod: pending.halfDayPeriod,
+        });
+        const result = await LeaveRequest.findOneAndUpdate(
+            { _id: pending._id, status: 'pending' },
+            { $set: { status: 'approved', approvedBy: req.user._id, approvedAt: new Date() } },
+            { new: true, runValidators: true }
+        );
+        if (!result) {
+            res.status(409);
+            throw new Error('This leave request has already been actioned');
+        }
+        const balancePath = `leaveBalances.${result.leaveType}`;
+        const balance = Number(employee.leaveBalances?.[result.leaveType]) || 0;
+        const deducted = Employee.schema.path(balancePath)
+            ? Math.min(balance, Number(result.numberOfDays) || 0) : 0;
+        let balanceUpdated = false;
+        try {
+            if (deducted > 0) {
+                await updateEmployeeLeaveBalance(employee._id, result, -1, deducted);
+                balanceUpdated = true;
+            }
+            const finalized = await LeaveRequest.findOneAndUpdate(
+                { _id: result._id, status: 'approved', approvedBy: req.user._id },
+                { $set: { balanceDeducted: deducted } },
+                { new: true, runValidators: true }
+            );
+            if (!finalized) throw Object.assign(new Error('Leave approval could not be finalized'), { status: 409 });
+            return finalized;
+        } catch (error) {
+            if (balanceUpdated) await updateEmployeeLeaveBalance(employee._id, result, 1, deducted);
+            await LeaveRequest.updateOne(
+                { _id: result._id, status: 'approved', approvedBy: req.user._id },
+                { $set: { status: 'pending', approvedBy: null, approvedAt: null } }
+            );
+            throw error;
+        }
+    });
+    res.json({ success: true, data: approved });
 });
 
 export const rejectLeaveRequest = asyncHandler(async (req, res) => {
     const { reason } = req.body;
     const leave = await LeaveRequest.findById(req.params.id);
     if (!leave) { res.status(404); throw new Error('Leave not found'); }
-    if (leave.status !== 'pending') {
-        res.status(400); throw new Error(`Cannot reject leave with status '${leave.status}'`);
-    }
-    leave.status = 'rejected';
-    leave.rejectedBy = req.user._id;
-    leave.rejectedAt = new Date();
-    leave.rejectionReason = reason;
-    await leave.save();
-    res.json({ success: true, data: leave });
+    const rejected = await withEmployeeLeaveLock(leave.employeeId, async () => {
+        const result = await LeaveRequest.findOneAndUpdate(
+            { _id: leave._id, status: 'pending' },
+            {
+                $set: {
+                    status: 'rejected',
+                    rejectedBy: req.user._id,
+                    rejectedAt: new Date(),
+                    rejectionReason: reason,
+                },
+            },
+            { new: true, runValidators: true }
+        );
+        if (!result) {
+            res.status(409);
+            throw new Error('This leave request has already been actioned');
+        }
+        return result;
+    });
+    res.json({ success: true, data: rejected });
 });
 
 export const cancelLeaveRequest = asyncHandler(async (req, res) => {
-    const leave = await LeaveRequest.findById(req.params.id);
-    if (!leave) { res.status(404); throw new Error('Leave not found'); }
-
-    const wasApproved = leave.status === 'approved';
-    leave.status = 'cancelled';
-    await leave.save();
-
-    // Restore balance if was approved
-    if (wasApproved) {
-        const emp = await Employee.findById(leave.employeeId);
-        if (emp) {
-            emp.leaveBalances = emp.leaveBalances || {};
-            const current = emp.leaveBalances[leave.leaveType] || 0;
-            emp.leaveBalances[leave.leaveType] = current + leave.numberOfDays;
-            await emp.save();
+    const existing = await LeaveRequest.findById(req.params.id);
+    if (!existing) { res.status(404); throw new Error('Leave not found'); }
+    const leave = await withEmployeeLeaveLock(existing.employeeId, async () => {
+        const cancelled = await LeaveRequest.findOneAndUpdate(
+            { _id: existing._id, status: { $in: ['pending', 'approved'] } },
+            { $set: { status: 'cancelled' } },
+            { new: false }
+        );
+        if (!cancelled) {
+            res.status(400);
+            throw new Error('This leave request cannot be cancelled');
         }
-    }
-
+        if (cancelled.status === 'approved') {
+            const restore = Number.isFinite(cancelled.balanceDeducted)
+                ? cancelled.balanceDeducted : cancelled.numberOfDays;
+            try {
+                await updateEmployeeLeaveBalance(cancelled.employeeId, cancelled, 1, restore);
+            } catch (error) {
+                await LeaveRequest.updateOne(
+                    { _id: cancelled._id, status: 'cancelled' },
+                    { $set: { status: 'approved' } }
+                );
+                throw error;
+            }
+        }
+        cancelled.status = 'cancelled';
+        return cancelled;
+    });
     res.json({ success: true, data: leave });
 });
 

@@ -10,13 +10,16 @@ const leaveRequestSchema = new mongoose.Schema({
 
     leaveType: {
         type: String,
-        enum: ['annual', 'sick', 'casual', 'maternity', 'paternity', 'unpaid', 'compensatory', 'bereavement'],
+        enum: ['annual', 'sick', 'casual', 'maternity', 'paternity', 'unpaid', 'compensatory', 'bereavement', 'half_day', 'short_leave'],
         required: true,
     },
 
     fromDate: { type: Date, required: true },
     toDate: { type: Date, required: true },
-    numberOfDays: { type: Number, required: true, min: 0.5 },
+    numberOfDays: { type: Number, required: true, min: 0.01 },
+    durationHours: { type: Number, min: 0 },
+    scheduledHoursPerDay: { type: Number, min: 0 },
+    balanceDeducted: { type: Number, min: 0 },
 
     isHalfDay: { type: Boolean, default: false },
     halfDayPeriod: { type: String, enum: ['morning', 'afternoon'] },
