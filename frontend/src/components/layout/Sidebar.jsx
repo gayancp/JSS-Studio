@@ -106,6 +106,7 @@ const menuItems = [
             { label: 'Shifts', path: '/shifts' },
             { label: 'Attendance', path: '/attendance' },
             { label: 'Leave Requests', path: '/leaves' },
+            { label: 'Policy Management', path: '/policy-management' },
             { label: 'Holidays', path: '/holidays' },
             { label: 'Salary Structures', path: '/salary-structures' },
             { label: 'Payroll Management', path: '/payroll' },

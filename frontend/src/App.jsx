@@ -71,6 +71,7 @@ import DesignationsPage from './pages/DesignationsPage';
 import ShiftsPage from './pages/ShiftsPage';
 import AttendancePage from './pages/AttendancePage';
 import LeaveRequestsPage from './pages/LeaveRequestsPage';
+import PolicyManagementPage from './pages/PolicyManagementPage';
 import HolidaysPage from './pages/HolidaysPage';
 import SalaryStructuresPage from './pages/SalaryStructuresPage';
 import PayrollsPage from './pages/PayrollsPage';
@@ -191,6 +192,11 @@ function App() {
         <Route path="/shifts" element={<ShiftsPage />} />
         <Route path="/attendance" element={<AttendancePage />} />
         <Route path="/leaves" element={<LeaveRequestsPage />} />
+        <Route path="/policy-management" element={
+          <ProtectedRoute allowedRoles={['admin', 'manager', 'accountant']}>
+            <PolicyManagementPage />
+          </ProtectedRoute>
+        } />
         <Route path="/holidays" element={<HolidaysPage />} />
         <Route path="/salary-structures" element={<SalaryStructuresPage />} />
         <Route path="/payroll" element={<PayrollsPage />} />

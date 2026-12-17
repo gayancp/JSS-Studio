@@ -114,7 +114,7 @@ export default function PayslipDetailPage() {
                 <div className="mt-6 pt-4 border-t-2 border-gray-900 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                     <div>
                         <p className="text-xs text-gray-500">NET PAY</p>
-                        <p className="text-2xl font-bold text-primary-600">{fmt(ps.netPay)}</p>
+                        <p className={`text-2xl font-bold ${ps.netPay < 0 ? 'text-red-600' : 'text-primary-600'}`}>{fmt(ps.netPay)}</p>
                     </div>
                     <div className="text-left sm:text-right text-xs text-gray-500">
                         <p>EPF Employer (12%): {fmt(ps.epfEmployerContribution)}</p>
@@ -122,6 +122,16 @@ export default function PayslipDetailPage() {
                         <p className="mt-1 italic">Employer contributions (not deducted from salary)</p>
                     </div>
                 </div>
+
+                {ps.reviewFlags?.length > 0 && (
+                    <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+                        role="alert">
+                        <p className="font-semibold">Payroll review required</p>
+                        <ul className="mt-1 list-disc pl-5">
+                            {ps.reviewFlags.map((flag, index) => <li key={`${flag}-${index}`}>{flag}</li>)}
+                        </ul>
+                    </div>
+                )}
 
                 <p className="text-xs text-gray-500 mt-6 text-center">
                     This is a computer-generated payslip and does not require a signature.

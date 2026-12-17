@@ -12,7 +12,10 @@ import Select from '../components/ui/Select';
 import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
 import EmptyState from '../components/ui/EmptyState';
-import { useAttendance, useBulkMarkAttendance, useEmployees, useDepartments } from '../features/hr/useHr';
+import {
+    useAttendance, useApproveAttendanceOvertime, useBulkMarkAttendance, useEmployees, useDepartments,
+} from '../features/hr/useHr';
+import { useAuthStore } from '../store/authStore';
 
 const statusVariant = {
     present: 'success', absent: 'danger', half_day: 'warning',
@@ -20,6 +23,8 @@ const statusVariant = {
 };
 
 export default function AttendancePage() {
+    const user = useAuthStore((state) => state.user);
+    const canApproveOvertime = ['admin', 'manager'].includes(user?.role);
     const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
     const [departmentId, setDepartmentId] = useState('');
     const [isBulkOpen, setIsBulkOpen] = useState(false);
@@ -28,6 +33,7 @@ export default function AttendancePage() {
     const { data: empData } = useEmployees({ departmentId: departmentId || undefined, status: 'active', limit: 500 });
     const { data: deptsData } = useDepartments();
     const bulkMark = useBulkMarkAttendance();
+    const approveOvertime = useApproveAttendanceOvertime();
 
     const attendance = attData?.data || [];
     const employees = empData?.data || [];
@@ -47,6 +53,7 @@ export default function AttendancePage() {
                 status: existing?.status || 'present',
                 checkInTime: existing?.checkInTime || `${selectedDate}T08:00`,
                 checkOutTime: existing?.checkOutTime || `${selectedDate}T17:00`,
+                overtimeMinutes: existing?.overtimeMinutes || 0,
             };
         });
         setBulkRecords(records);
@@ -54,18 +61,17 @@ export default function AttendancePage() {
     };
 
     const submitBulk = async () => {
-        try {
-            await bulkMark.mutateAsync({
-                date: selectedDate,
-                records: bulkRecords.map((r) => ({
-                    employeeId: r.employeeId,
-                    status: r.status,
-                    checkInTime: r.status === 'present' || r.status === 'late' ? r.checkInTime : undefined,
-                    checkOutTime: r.status === 'present' || r.status === 'late' ? r.checkOutTime : undefined,
-                })),
-            });
-            setIsBulkOpen(false);
-        } catch { }
+        await bulkMark.mutateAsync({
+            date: selectedDate,
+            records: bulkRecords.map((r) => ({
+                employeeId: r.employeeId,
+                status: r.status,
+                checkInTime: ['present', 'late', 'half_day'].includes(r.status) ? r.checkInTime : undefined,
+                checkOutTime: ['present', 'late', 'half_day'].includes(r.status) ? r.checkOutTime : undefined,
+                overtimeMinutes: Number(r.overtimeMinutes) || 0,
+            })),
+        });
+        setIsBulkOpen(false);
     };
 
     const columns = [
@@ -82,7 +88,18 @@ export default function AttendancePage() {
         { key: 'checkOut', label: 'Check Out', render: (r) => r.checkOutTime ? new Date(r.checkOutTime).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' }) : '—' },
         { key: 'worked', label: 'Worked', render: (r) => r.totalWorkedMinutes ? `${(r.totalWorkedMinutes / 60).toFixed(1)} hrs` : '—' },
         { key: 'late', label: 'Late', render: (r) => r.lateMinutes > 0 ? `${r.lateMinutes} min` : '—' },
-        { key: 'ot', label: 'OT', render: (r) => r.overtimeMinutes > 0 ? `${(r.overtimeMinutes / 60).toFixed(1)} hrs` : '—' },
+        { key: 'ot', label: 'Overtime', render: (r) => (
+            <div className="space-y-1">
+                <p>{r.overtimeMinutes > 0 ? `${(r.overtimeMinutes / 60).toFixed(1)} hrs` : '—'}</p>
+                {r.overtimeMinutes > 0 && (
+                    r.overtimeApproved
+                        ? <Badge variant="success">Approved</Badge>
+                        : canApproveOvertime && <Button size="sm" variant="outline"
+                            loading={approveOvertime.isPending}
+                            onClick={() => approveOvertime.mutate(r._id)}>Approve OT</Button>
+                )}
+            </div>
+        ) },
     ];
 
     return (
@@ -117,6 +134,7 @@ export default function AttendancePage() {
                                 <th className="text-left py-2">Status</th>
                                 <th className="text-left py-2">In</th>
                                 <th className="text-left py-2">Out</th>
+                                <th className="text-left py-2">OT minutes</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y">
@@ -151,6 +169,15 @@ export default function AttendancePage() {
                                             }}
                                             disabled={!['present', 'late', 'half_day'].includes(r.status)}
                                             className="px-2 py-1 border rounded text-xs disabled:bg-gray-100" />
+                                    </td>
+                                    <td className="py-2">
+                                        <input type="number" min="0" step="1" value={r.overtimeMinutes}
+                                            aria-label={`${r.employeeName} overtime minutes`}
+                                            onChange={(e) => {
+                                                const newR = [...bulkRecords]; newR[idx].overtimeMinutes = e.target.value;
+                                                setBulkRecords(newR);
+                                            }}
+                                            className="w-24 px-2 py-1 border rounded text-xs" />
                                     </td>
                                 </tr>
                             ))}

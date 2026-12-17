@@ -31,7 +31,7 @@ export default function LeaveRequestsPage() {
 
     const [form, setForm] = useState({
         employeeId: '', leaveType: 'annual', fromDate: '', toDate: '',
-        isHalfDay: false, reason: '',
+        isHalfDay: false, durationHours: '', attachmentUrl: '', reason: '',
     });
 
     const { data } = useLeaves(filters);
@@ -44,6 +44,7 @@ export default function LeaveRequestsPage() {
 
     const computeDays = () => {
         if (!form.fromDate || !form.toDate) return 0;
+        if (form.leaveType === 'short_leave') return Number(form.durationHours) || 0;
         if (form.isHalfDay) return 0.5;
         const from = new Date(form.fromDate); const to = new Date(form.toDate);
         return Math.floor((to - from) / (1000 * 60 * 60 * 24)) + 1;
@@ -56,7 +57,10 @@ export default function LeaveRequestsPage() {
         try {
             await createM.mutateAsync(form);
             setIsFormOpen(false);
-            setForm({ employeeId: '', leaveType: 'annual', fromDate: '', toDate: '', isHalfDay: false, reason: '' });
+            setForm({
+                employeeId: '', leaveType: 'annual', fromDate: '', toDate: '',
+                isHalfDay: false, durationHours: '', attachmentUrl: '', reason: '',
+            });
         } catch { }
     };
 
@@ -150,16 +154,23 @@ export default function LeaveRequestsPage() {
                             options={[
                                 { value: 'annual', label: 'Annual' },
                                 { value: 'sick', label: 'Sick' },
+                                { value: 'half_day', label: 'Half Day' },
+                                { value: 'short_leave', label: 'Short Leave (hours)' },
                                 { value: 'casual', label: 'Casual' },
                                 { value: 'maternity', label: 'Maternity' },
                                 { value: 'paternity', label: 'Paternity' },
                                 { value: 'unpaid', label: 'Unpaid' },
                                 { value: 'bereavement', label: 'Bereavement' },
                             ]}
-                            value={form.leaveType} onChange={(e) => setForm((f) => ({ ...f, leaveType: e.target.value }))} />
+                            value={form.leaveType} onChange={(e) => setForm((f) => ({
+                                ...f, leaveType: e.target.value,
+                                isHalfDay: e.target.value === 'short_leave' ? false
+                                    : e.target.value === 'half_day' ? true : f.isHalfDay,
+                            }))} />
                         <div className="flex items-end pb-2">
                             <label className="flex items-center gap-2 text-sm">
-                                <input type="checkbox" checked={form.isHalfDay}
+                                <input type="checkbox" checked={form.isHalfDay && form.leaveType !== 'short_leave'}
+                                    disabled={['short_leave', 'half_day'].includes(form.leaveType)}
                                     onChange={(e) => setForm((f) => ({ ...f, isHalfDay: e.target.checked }))} />
                                 Half day
                             </label>
@@ -171,9 +182,20 @@ export default function LeaveRequestsPage() {
                         <Input label="To Date" required type="date" value={form.toDate}
                             onChange={(e) => setForm((f) => ({ ...f, toDate: e.target.value }))} />
                     </div>
-                    <p className="text-sm">Total days: <strong>{computeDays()}</strong></p>
+                    <p className="text-sm">
+                        {form.leaveType === 'short_leave' ? 'Duration (hours)' : 'Total days'}:
+                        {' '}<strong>{computeDays()}</strong>
+                    </p>
+                    {form.leaveType === 'short_leave' && (
+                        <Input label="Short Leave Duration (hours)" required type="number" min="0.1" step="0.1"
+                            value={form.durationHours}
+                            onChange={(e) => setForm((f) => ({ ...f, durationHours: e.target.value }))} />
+                    )}
                     <Textarea label="Reason" required rows={3} value={form.reason}
                         onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} />
+                    <Input label="Supporting Document URL" type="url" placeholder="https://..."
+                        value={form.attachmentUrl}
+                        onChange={(e) => setForm((f) => ({ ...f, attachmentUrl: e.target.value }))} />
                 </div>
                 <div className="flex justify-end gap-2 px-6 py-4 border-t bg-gray-50">
                     <Button variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
