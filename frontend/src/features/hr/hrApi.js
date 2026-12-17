@@ -29,6 +29,13 @@ export const shiftsApi = {
     delete: async (id) => (await api.delete(`/hr/shifts/${id}`)).data,
 };
 
+export const attendancePoliciesApi = {
+    list: async () => (await api.get('/hr/attendance-policies')).data,
+    create: async (data) => (await api.post('/hr/attendance-policies', data)).data,
+    update: async (id, data) => (await api.put(`/hr/attendance-policies/${id}`, data)).data,
+    delete: async (id) => (await api.delete(`/hr/attendance-policies/${id}`)).data,
+};
+
 export const attendanceApi = {
     list: async (params = {}) => (await api.get('/hr/attendance', { params })).data,
     mark: async (data) => (await api.post('/hr/attendance', data)).data,

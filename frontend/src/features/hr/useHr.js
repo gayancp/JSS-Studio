@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
-    departmentsApi, designationsApi, employeesApi, shiftsApi,
+    departmentsApi, designationsApi, employeesApi, shiftsApi, attendancePoliciesApi,
     attendanceApi, leavesApi, holidaysApi, salaryStructuresApi, payrollApi,
 } from './hrApi';
 
@@ -32,6 +32,12 @@ export const useShifts = () => useQuery({ queryKey: ['shifts'], queryFn: shiftsA
 export const useCreateShift = () => { const qc = useQueryClient(); return useMutation({ mutationFn: shiftsApi.create, onSuccess: () => { invalidate(qc, ['shifts'])(); toast.success('Shift created'); }, onError: onErr }); };
 export const useUpdateShift = () => { const qc = useQueryClient(); return useMutation({ mutationFn: ({ id, data }) => shiftsApi.update(id, data), onSuccess: () => { invalidate(qc, ['shifts'])(); toast.success('Updated'); }, onError: onErr }); };
 export const useDeleteShift = () => { const qc = useQueryClient(); return useMutation({ mutationFn: shiftsApi.delete, onSuccess: () => { invalidate(qc, ['shifts'])(); toast.success('Deleted'); }, onError: onErr }); };
+
+// Attendance policies
+export const useAttendancePolicies = () => useQuery({ queryKey: ['attendancePolicies'], queryFn: attendancePoliciesApi.list });
+export const useCreateAttendancePolicy = () => { const qc = useQueryClient(); return useMutation({ mutationFn: attendancePoliciesApi.create, onSuccess: () => { invalidate(qc, ['attendancePolicies'])(); toast.success('Attendance policy created'); }, onError: onErr }); };
+export const useUpdateAttendancePolicy = () => { const qc = useQueryClient(); return useMutation({ mutationFn: ({ id, data }) => attendancePoliciesApi.update(id, data), onSuccess: () => { invalidate(qc, ['attendancePolicies'])(); toast.success('Attendance policy updated'); }, onError: onErr }); };
+export const useDeleteAttendancePolicy = () => { const qc = useQueryClient(); return useMutation({ mutationFn: attendancePoliciesApi.delete, onSuccess: () => { invalidate(qc, ['attendancePolicies'])(); toast.success('Attendance policy deleted'); }, onError: onErr }); };
 
 // Attendance
 export const useAttendance = (filters = {}) => useQuery({ queryKey: ['attendance', filters], queryFn: () => attendanceApi.list(filters), placeholderData: (prev) => prev });

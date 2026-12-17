@@ -101,14 +101,15 @@ const menuItems = [
         icon: Building2,
         children: [
             { label: 'Employees', path: '/employees' },
-            { label: 'Departments', path: '/departments' },
-            { label: 'Designations', path: '/designations' },
+            // { label: 'Departments', path: '/departments' },
+            // { label: 'Designations', path: '/designations' },
             { label: 'Shifts', path: '/shifts' },
             { label: 'Attendance', path: '/attendance' },
             { label: 'Leave Requests', path: '/leaves' },
             { label: 'Holidays', path: '/holidays' },
             { label: 'Salary Structures', path: '/salary-structures' },
             { label: 'Payroll Management', path: '/payroll' },
+            { label: 'Policy Management', path: '/policy-management' },
         ],
     },
     {

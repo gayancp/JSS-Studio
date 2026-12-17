@@ -7,6 +7,7 @@ import Attendance from '../models/Attendance.js';
 import LeaveRequest from '../models/LeaveRequest.js';
 import Holiday from '../models/Holiday.js';
 import SalaryStructure from '../models/SalaryStructure.js';
+import AttendancePolicy from '../models/AttendancePolicy.js';
 
 // ============================================================
 // DEPARTMENTS
@@ -192,6 +193,40 @@ export const deleteShift = asyncHandler(async (req, res) => {
     const shift = await Shift.findById(req.params.id);
     if (!shift) { res.status(404); throw new Error('Shift not found'); }
     shift.deletedAt = new Date(); shift.isActive = false; await shift.save();
+    res.json({ success: true });
+});
+
+// ============================================================
+// ATTENDANCE POLICIES
+// ============================================================
+
+export const createAttendancePolicy = asyncHandler(async (req, res) => {
+    const policy = await AttendancePolicy.create({ ...req.body, createdBy: req.user._id });
+    const populated = await AttendancePolicy.findById(policy._id)
+        .populate('employees', 'firstName lastName employeeCode')
+        .populate('branchId', 'name warehouseCode');
+    res.status(201).json({ success: true, data: populated });
+});
+
+export const getAttendancePolicies = asyncHandler(async (req, res) => {
+    const policies = await AttendancePolicy.find()
+        .populate('employees', 'firstName lastName employeeCode')
+        .populate('branchId', 'name warehouseCode')
+        .sort({ createdAt: -1 });
+    res.json({ success: true, count: policies.length, data: policies });
+});
+
+export const updateAttendancePolicy = asyncHandler(async (req, res) => {
+    const policy = await AttendancePolicy.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true })
+        .populate('employees', 'firstName lastName employeeCode')
+        .populate('branchId', 'name warehouseCode');
+    if (!policy) { res.status(404); throw new Error('Attendance policy not found'); }
+    res.json({ success: true, data: policy });
+});
+
+export const deleteAttendancePolicy = asyncHandler(async (req, res) => {
+    const policy = await AttendancePolicy.findByIdAndDelete(req.params.id);
+    if (!policy) { res.status(404); throw new Error('Attendance policy not found'); }
     res.json({ success: true });
 });
 

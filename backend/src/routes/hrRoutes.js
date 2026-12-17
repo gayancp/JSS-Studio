@@ -4,6 +4,7 @@ import {
     createDesignation, getDesignations, updateDesignation, deleteDesignation,
     createEmployee, getEmployees, getEmployeeById, updateEmployee, deleteEmployee,
     createShift, getShifts, updateShift, deleteShift,
+    createAttendancePolicy, getAttendancePolicies, updateAttendancePolicy, deleteAttendancePolicy,
     markAttendance, getAttendance, bulkMarkAttendance,
     createLeaveRequest, getLeaveRequests, approveLeaveRequest, rejectLeaveRequest, cancelLeaveRequest,
     createHoliday, getHolidays, updateHoliday, deleteHoliday,
@@ -31,6 +32,10 @@ router.route('/employees/:id').get(getEmployeeById).put(hrOnly, updateEmployee).
 // Shifts
 router.route('/shifts').get(getShifts).post(hrOnly, createShift);
 router.route('/shifts/:id').put(hrOnly, updateShift).delete(hrOnly, deleteShift);
+
+// Attendance policies
+router.route('/attendance-policies').get(getAttendancePolicies).post(hrOnly, createAttendancePolicy);
+router.route('/attendance-policies/:id').put(hrOnly, updateAttendancePolicy).delete(hrOnly, deleteAttendancePolicy);
 
 // Attendance
 router.route('/attendance').get(getAttendance).post(hrOnly, markAttendance);
