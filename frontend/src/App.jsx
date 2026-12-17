@@ -79,6 +79,7 @@ import PayslipDetailPage from './pages/PayslipDetailPage';
 import PolicyManagementPage from './pages/PolicyManagementPage';
 import AttendancePoliciesPage from './pages/AttendancePoliciesPage';
 import LeavePoliciesPage from './pages/LeavePoliciesPage';
+import AdvancePaymentsPage from './pages/AdvancePaymentsPage';
 
 import ReportsPage from './pages/ReportsPage';
 import FinancialReportPage from './pages/FinancialReportPage';
@@ -200,6 +201,11 @@ function App() {
         <Route path="/leave-policies" element={<LeavePoliciesPage />} />
         <Route path="/salary-structures" element={<SalaryStructuresPage />} />
         <Route path="/payroll" element={<PayrollsPage />} />
+        <Route path="/advance-payments" element={
+          <ProtectedRoute allowedRoles={['admin', 'manager', 'accountant']}>
+            <AdvancePaymentsPage />
+          </ProtectedRoute>
+        } />
         <Route path="/payroll/:id" element={<PayrollDetailPage />} />
         <Route path="/payroll/:payrollId/payslip/:employeeId" element={<PayslipDetailPage />} />
 

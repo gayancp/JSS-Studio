@@ -1,8 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
-    departmentsApi, designationsApi, employeesApi, shiftsApi, attendancePoliciesApi,
-    attendanceApi, leavesApi, holidaysApi, salaryStructuresApi, payrollApi,
+    departmentsApi, designationsApi, employeesApi, shiftsApi, attendancePoliciesApi, leavePoliciesApi,
+    attendanceApi, leavesApi, holidaysApi, salaryStructuresApi, payrollApi, advancePaymentsApi,
 } from './hrApi';
 
 const onErr = (err) => toast.error(err.response?.data?.message || 'Failed');
@@ -38,6 +38,15 @@ export const useAttendancePolicies = () => useQuery({ queryKey: ['attendancePoli
 export const useCreateAttendancePolicy = () => { const qc = useQueryClient(); return useMutation({ mutationFn: attendancePoliciesApi.create, onSuccess: () => { invalidate(qc, ['attendancePolicies'])(); toast.success('Attendance policy created'); }, onError: onErr }); };
 export const useUpdateAttendancePolicy = () => { const qc = useQueryClient(); return useMutation({ mutationFn: ({ id, data }) => attendancePoliciesApi.update(id, data), onSuccess: () => { invalidate(qc, ['attendancePolicies'])(); toast.success('Attendance policy updated'); }, onError: onErr }); };
 export const useDeleteAttendancePolicy = () => { const qc = useQueryClient(); return useMutation({ mutationFn: attendancePoliciesApi.delete, onSuccess: () => { invalidate(qc, ['attendancePolicies'])(); toast.success('Attendance policy deleted'); }, onError: onErr }); };
+
+// Leave policies
+export const useLeavePolicies = (filters = {}) => useQuery({
+    queryKey: ['leavePolicies', filters],
+    queryFn: () => leavePoliciesApi.list(filters),
+});
+export const useCreateLeavePolicy = () => { const qc = useQueryClient(); return useMutation({ mutationFn: leavePoliciesApi.create, onSuccess: () => { invalidate(qc, ['leavePolicies', 'leaves'])(); toast.success('Leave policy created'); }, onError: onErr }); };
+export const useUpdateLeavePolicy = () => { const qc = useQueryClient(); return useMutation({ mutationFn: ({ id, data }) => leavePoliciesApi.update(id, data), onSuccess: () => { invalidate(qc, ['leavePolicies', 'leaves'])(); toast.success('Leave policy updated'); }, onError: onErr }); };
+export const useDeleteLeavePolicy = () => { const qc = useQueryClient(); return useMutation({ mutationFn: leavePoliciesApi.delete, onSuccess: () => { invalidate(qc, ['leavePolicies', 'leaves'])(); toast.success('Leave policy deleted'); }, onError: onErr }); };
 
 // Attendance
 export const useAttendance = (filters = {}) => useQuery({ queryKey: ['attendance', filters], queryFn: () => attendanceApi.list(filters), placeholderData: (prev) => prev });
@@ -84,3 +93,26 @@ export const usePayslip = (payrollId, employeeId) => useQuery({
     queryFn: () => payrollApi.getPayslip(payrollId, employeeId),
     enabled: !!payrollId && !!employeeId,
 });
+
+// Employee advances
+export const useAdvancePayments = (filters = {}) => useQuery({
+    queryKey: ['advancePayments', filters],
+    queryFn: () => advancePaymentsApi.list(filters),
+    placeholderData: (previous) => previous,
+});
+export const useCreateAdvancePayment = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: advancePaymentsApi.create,
+        onSuccess: () => { invalidate(qc, ['advancePayments'])(); toast.success('Advance payment recorded'); },
+        onError: onErr,
+    });
+};
+export const useRecordAdvanceRepayment = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: advancePaymentsApi.recordRepayment,
+        onSuccess: () => { invalidate(qc, ['advancePayments'])(); toast.success('Repayment recorded'); },
+        onError: onErr,
+    });
+};

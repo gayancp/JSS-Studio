@@ -12,6 +12,7 @@ import Select from '../components/ui/Select';
 import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
 import EmptyState from '../components/ui/EmptyState';
+import HrManagementNav from '../components/hr/HrManagementNav';
 import { useAttendance, useBulkMarkAttendance, useEmployees, useDepartments } from '../features/hr/useHr';
 
 const statusVariant = {
@@ -91,6 +92,7 @@ export default function AttendancePage() {
                 actions={<Button variant="primary" onClick={openBulk}>
                     <Plus size={16} className="mr-1.5" /> Bulk Mark Attendance
                 </Button>} />
+            <HrManagementNav />
 
             <Card>
                 <div className="p-4 border-b flex gap-3">

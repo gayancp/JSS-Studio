@@ -104,11 +104,11 @@ const menuItems = [
             // { label: 'Departments', path: '/departments' },
             // { label: 'Designations', path: '/designations' },
             { label: 'Shifts', path: '/shifts' },
-            { label: 'Attendance', path: '/attendance' },
-            { label: 'Leave Requests', path: '/leaves' },
-            { label: 'Holidays', path: '/holidays' },
+            { label: 'Attendance Management', path: '/attendance' },
+            { label: 'Leave Management', path: '/leaves' },
             { label: 'Salary Structures', path: '/salary-structures' },
             { label: 'Payroll Management', path: '/payroll' },
+            { label: 'Advance Payments', path: '/advance-payments', roles: ['admin', 'manager', 'accountant'] },
             { label: 'Policy Management', path: '/policy-management' },
         ],
     },
@@ -165,7 +165,8 @@ export default function Sidebar({ userRole, isOpen, onClose }) {
             if (item.children) {
                 return {
                     ...item,
-                    children: item.children.filter(child => !child.adminOnly || userRole === 'admin')
+                    children: item.children.filter(child => (!child.adminOnly || userRole === 'admin')
+                        && (!child.roles || child.roles.includes(userRole)))
                 };
             }
             return item;

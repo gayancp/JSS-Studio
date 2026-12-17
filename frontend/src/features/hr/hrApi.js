@@ -36,6 +36,13 @@ export const attendancePoliciesApi = {
     delete: async (id) => (await api.delete(`/hr/attendance-policies/${id}`)).data,
 };
 
+export const leavePoliciesApi = {
+    list: async (params = {}) => (await api.get('/hr/leave-policies', { params })).data,
+    create: async (data) => (await api.post('/hr/leave-policies', data)).data,
+    update: async (id, data) => (await api.put(`/hr/leave-policies/${id}`, data)).data,
+    delete: async (id) => (await api.delete(`/hr/leave-policies/${id}`)).data,
+};
+
 export const attendanceApi = {
     list: async (params = {}) => (await api.get('/hr/attendance', { params })).data,
     mark: async (data) => (await api.post('/hr/attendance', data)).data,
@@ -72,4 +79,10 @@ export const payrollApi = {
     approve: async (id) => (await api.patch(`/payroll/${id}/approve`)).data,
     markPaid: async (id) => (await api.patch(`/payroll/${id}/mark-paid`)).data,
     getPayslip: async (payrollId, employeeId) => (await api.get(`/payroll/${payrollId}/payslip/${employeeId}`)).data,
+};
+
+export const advancePaymentsApi = {
+    list: async (params = {}) => (await api.get('/hr/advances', { params })).data,
+    create: async (data) => (await api.post('/hr/advances', data)).data,
+    recordRepayment: async ({ id, data }) => (await api.patch(`/hr/advances/${id}/repayments`, data)).data,
 };
