@@ -2,9 +2,9 @@ import UnitOfMeasure from '../models/UnitOfMeasure.js';
 import Category from '../models/Category.js';
 import CustomerGroup from '../models/CustomerGroup.js';
 import Warehouse from '../models/Warehouse.js';
-import Holiday from '../models/Holiday.js';
 import User from '../models/User.js';
 import CompanySettings from '../models/CompanySettings.js';
+import { syncUpcomingSriLankaHolidays } from '../services/sriLankaHolidaySync.js';
 
 const defaultUoms = [
     { name: 'Piece', symbol: 'pc', type: 'count' },
@@ -95,52 +95,6 @@ const defaultWarehouse = {
     isActive: true,
 };
 
-// Add this function to your existing seedDefaults.js
-const seedSriLankaHolidays = async () => {
-    const existing = await Holiday.countDocuments();
-    if (existing > 0) {
-        console.log('✓ Holidays already seeded, skipping');
-        return;
-    }
-
-    // Sri Lanka public holidays 2026 (verify with client's accountant before production)
-    const holidays2026 = [
-        { name: 'Duruthu Full Moon Poya Day', date: '2026-01-03', type: 'poya' },
-        { name: 'Tamil Thai Pongal Day', date: '2026-01-14', type: 'religious' },
-        { name: 'Independence Day', date: '2026-02-04', type: 'national' },
-        { name: 'Navam Full Moon Poya Day', date: '2026-02-01', type: 'poya' },
-        { name: 'Mahasivarathri Day', date: '2026-02-15', type: 'religious' },
-        { name: 'Medin Full Moon Poya Day', date: '2026-03-03', type: 'poya' },
-        { name: 'Bak Full Moon Poya Day', date: '2026-04-01', type: 'poya' },
-        { name: 'Day prior to Sinhala and Tamil New Year', date: '2026-04-13', type: 'national' },
-        { name: 'Sinhala and Tamil New Year Day', date: '2026-04-14', type: 'national' },
-        { name: 'Good Friday', date: '2026-04-03', type: 'religious' },
-        { name: 'May Day (Labour Day)', date: '2026-05-01', type: 'national' },
-        { name: 'Vesak Full Moon Poya Day', date: '2026-05-01', type: 'poya' },
-        { name: 'Day following Vesak', date: '2026-05-02', type: 'poya' },
-        { name: 'Poson Full Moon Poya Day', date: '2026-05-31', type: 'poya' },
-        { name: 'Esala Full Moon Poya Day', date: '2026-06-29', type: 'poya' },
-        { name: 'Nikini Full Moon Poya Day', date: '2026-07-29', type: 'poya' },
-        { name: 'Binara Full Moon Poya Day', date: '2026-08-27', type: 'poya' },
-        { name: 'Vap Full Moon Poya Day', date: '2026-09-26', type: 'poya' },
-        { name: 'Deepavali', date: '2026-10-20', type: 'religious' },
-        { name: 'Il Full Moon Poya Day', date: '2026-10-25', type: 'poya' },
-        { name: 'Unduvap Full Moon Poya Day', date: '2026-11-24', type: 'poya' },
-        { name: 'Christmas Day', date: '2026-12-25', type: 'religious' },
-    ];
-
-    for (const h of holidays2026) {
-        await Holiday.create({
-            name: h.name,
-            date: new Date(h.date),
-            type: h.type,
-            isActive: true,
-        });
-    }
-
-    console.log(`✓ Seeded ${holidays2026.length} Sri Lanka holidays for 2026`);
-};
-
 const seedAdminUser = async () => {
     const existing = await User.countDocuments();
     if (existing > 0) {
@@ -159,9 +113,6 @@ const seedAdminUser = async () => {
 
     console.log('✓ Seeded default admin user (admin@example.com)');
 };
-
-// In your main seedDefaults function, add:
-// await seedSriLankaHolidays();
 
 export const seedDefaults = async () => {
     try {
@@ -191,7 +142,7 @@ export const seedDefaults = async () => {
         }
 
         await seedAdminUser();
-        await seedSriLankaHolidays();
+        await syncUpcomingSriLankaHolidays();
 
         const existingSettings = await CompanySettings.findOne();
         if (!existingSettings) {

@@ -72,10 +72,12 @@ import ShiftsPage from './pages/ShiftsPage';
 import AttendancePage from './pages/AttendancePage';
 import LeaveRequestsPage from './pages/LeaveRequestsPage';
 import HolidaysPage from './pages/HolidaysPage';
-import SalaryStructuresPage from './pages/SalaryStructuresPage';
 import PayrollsPage from './pages/PayrollsPage';
 import PayrollDetailPage from './pages/PayrollDetailPage';
 import PayslipDetailPage from './pages/PayslipDetailPage';
+import PolicyManagementPage from './pages/PolicyManagementPage';
+import AttendancePoliciesPage from './pages/AttendancePoliciesPage';
+import LeavePoliciesPage from './pages/LeavePoliciesPage';
 
 import ReportsPage from './pages/ReportsPage';
 import FinancialReportPage from './pages/FinancialReportPage';
@@ -186,13 +188,15 @@ function App() {
         <Route path="/employees/new" element={<EmployeeFormPage />} />
         <Route path="/employees/:id" element={<EmployeeDetailPage />} />
         <Route path="/employees/:id/edit" element={<EmployeeFormPage />} />
-        <Route path="/departments" element={<DepartmentsPage />} />
-        <Route path="/designations" element={<DesignationsPage />} />
+        {/* <Route path="/departments" element={<DepartmentsPage />} />
+        <Route path="/designations" element={<DesignationsPage />} /> */}
         <Route path="/shifts" element={<ShiftsPage />} />
         <Route path="/attendance" element={<AttendancePage />} />
         <Route path="/leaves" element={<LeaveRequestsPage />} />
         <Route path="/holidays" element={<HolidaysPage />} />
-        <Route path="/salary-structures" element={<SalaryStructuresPage />} />
+        <Route path="/policy-management" element={<PolicyManagementPage />} />
+        <Route path="/attendance-policies" element={<AttendancePoliciesPage />} />
+        <Route path="/leave-policies" element={<LeavePoliciesPage />} />
         <Route path="/payroll" element={<PayrollsPage />} />
         <Route path="/payroll/:id" element={<PayrollDetailPage />} />
         <Route path="/payroll/:payrollId/payslip/:employeeId" element={<PayslipDetailPage />} />

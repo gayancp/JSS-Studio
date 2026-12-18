@@ -1,6 +1,8 @@
 import asyncHandler from 'express-async-handler';
+import mongoose from 'mongoose';
 import Payroll from '../models/Payroll.js';
 import Employee from '../models/Employee.js';
+import AdvancePayment from '../models/AdvancePayment.js';
 import Attendance from '../models/Attendance.js';
 import LeaveRequest from '../models/LeaveRequest.js';
 import Holiday from '../models/Holiday.js';
@@ -248,6 +250,95 @@ export const getPayrolls = asyncHandler(async (req, res) => {
         success: true, count: list.length, total,
         page: Number(page), totalPages: Math.ceil(total / Number(limit)),
         data: list,
+    });
+});
+
+export const getEmployeePayrollSummary = asyncHandler(async (req, res) => {
+    const { employeeId } = req.params;
+    const year = req.query.year === undefined || req.query.year === 'all'
+        ? null
+        : Number(req.query.year);
+
+    if (!mongoose.isValidObjectId(employeeId)) {
+        res.status(400); throw new Error('Select a valid employee');
+    }
+    if (year !== null && (!Number.isInteger(year) || year < 1900 || year > 9999)) {
+        res.status(400); throw new Error('Enter a valid payroll year');
+    }
+
+    const employee = await Employee.findById(employeeId).select('_id');
+    if (!employee) { res.status(404); throw new Error('Employee not found'); }
+
+    const payrollFilter = { 'payslips.employeeId': employee._id };
+    if (year !== null) payrollFilter.periodYear = year;
+
+    const [payrolls, advanceRows] = await Promise.all([
+        Payroll.find(payrollFilter)
+            .select('payrollNumber periodMonth periodYear status payslips')
+            .sort({ periodYear: -1, periodMonth: -1 }),
+        AdvancePayment.aggregate([
+            { $match: { employeeId: employee._id, deletedAt: null } },
+            {
+                $group: {
+                    _id: null,
+                    totalIssued: { $sum: '$amount' },
+                    totalRepaid: { $sum: '$repaidAmount' },
+                    outstandingBalance: { $sum: '$outstandingBalance' },
+                    activeCount: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
+                    count: { $sum: 1 },
+                },
+            },
+        ]),
+    ]);
+
+    const periods = payrolls.map((payroll) => {
+        const payslip = payroll.payslips.find((item) => item.employeeId.toString() === employeeId);
+        return {
+            payrollId: payroll._id,
+            payrollNumber: payroll.payrollNumber,
+            periodMonth: payroll.periodMonth,
+            periodYear: payroll.periodYear,
+            status: payroll.status,
+            grossEarnings: payslip.grossEarnings || 0,
+            totalDeductions: payslip.totalDeductions || 0,
+            epfEmployeeContribution: payslip.epfEmployeeContribution || 0,
+            epfEmployerContribution: payslip.epfEmployerContribution || 0,
+            etfContribution: payslip.etfContribution || 0,
+            apitAmount: payslip.apitAmount || 0,
+            advanceDeducted: payslip.advanceDeducted || 0,
+            netPay: payslip.netPay || 0,
+        };
+    });
+
+    const totals = periods.reduce((result, period) => {
+        result.grossEarnings += period.grossEarnings;
+        result.totalDeductions += period.totalDeductions;
+        result.epfEmployeeContribution += period.epfEmployeeContribution;
+        result.epfEmployerContribution += period.epfEmployerContribution;
+        result.etfContribution += period.etfContribution;
+        result.apitAmount += period.apitAmount;
+        result.advanceDeducted += period.advanceDeducted;
+        result.netPay += period.netPay;
+        return result;
+    }, {
+        grossEarnings: 0,
+        totalDeductions: 0,
+        epfEmployeeContribution: 0,
+        epfEmployerContribution: 0,
+        etfContribution: 0,
+        apitAmount: 0,
+        advanceDeducted: 0,
+        netPay: 0,
+    });
+
+    Object.keys(totals).forEach((key) => { totals[key] = +totals[key].toFixed(2); });
+    const advances = advanceRows[0] || {
+        totalIssued: 0, totalRepaid: 0, outstandingBalance: 0, activeCount: 0, count: 0,
+    };
+
+    res.json({
+        success: true,
+        data: { year: year ?? 'all', totals, advances, periods },
     });
 });
 
