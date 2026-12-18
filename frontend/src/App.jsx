@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
@@ -76,9 +76,6 @@ import HolidaysPage from './pages/HolidaysPage';
 import PayrollsPage from './pages/PayrollsPage';
 import PayrollDetailPage from './pages/PayrollDetailPage';
 import PayslipDetailPage from './pages/PayslipDetailPage';
-import PolicyManagementPage from './pages/PolicyManagementPage';
-import AttendancePoliciesPage from './pages/AttendancePoliciesPage';
-import LeavePoliciesPage from './pages/LeavePoliciesPage';
 
 import ReportsPage from './pages/ReportsPage';
 import FinancialReportPage from './pages/FinancialReportPage';
@@ -200,9 +197,8 @@ function App() {
           </ProtectedRoute>
         } />
         <Route path="/holidays" element={<HolidaysPage />} />
-        <Route path="/policy-management" element={<PolicyManagementPage />} />
-        <Route path="/attendance-policies" element={<AttendancePoliciesPage />} />
-        <Route path="/leave-policies" element={<LeavePoliciesPage />} />
+        <Route path="/attendance-policies" element={<Navigate to="/policy-management?tab=attendance" replace />} />
+        <Route path="/leave-policies" element={<Navigate to="/policy-management?tab=leave" replace />} />
         <Route path="/payroll" element={<PayrollsPage />} />
         <Route path="/payroll/:id" element={<PayrollDetailPage />} />
         <Route path="/payroll/:payrollId/payslip/:employeeId" element={<PayslipDetailPage />} />

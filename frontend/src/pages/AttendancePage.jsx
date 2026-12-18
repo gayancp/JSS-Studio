@@ -1,7 +1,5 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Plus, Calendar as CalendarIcon } from 'lucide-react';
-import toast from 'react-hot-toast';
 
 import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
@@ -61,8 +59,8 @@ export default function AttendancePage() {
         setIsBulkOpen(true);
     };
 
-    const submitBulk = async () => {
-        await bulkMark.mutateAsync({
+    const submitBulk = () => {
+        bulkMark.mutate({
             date: selectedDate,
             records: bulkRecords.map((r) => ({
                 employeeId: r.employeeId,
@@ -71,8 +69,9 @@ export default function AttendancePage() {
                 checkOutTime: ['present', 'late', 'half_day'].includes(r.status) ? r.checkOutTime : undefined,
                 overtimeMinutes: Number(r.overtimeMinutes) || 0,
             })),
+        }, {
+            onSuccess: () => setIsBulkOpen(false),
         });
-        setIsBulkOpen(false);
     };
 
     const columns = [

@@ -10,6 +10,7 @@ import Holiday from '../models/Holiday.js';
 import SalaryStructure from '../models/SalaryStructure.js';
 import AttendancePolicy from '../models/AttendancePolicy.js';
 import LeavePolicy from '../models/LeavePolicy.js';
+import { colomboDateKey, resolvePolicy } from '../services/policyCalculations.js';
 
 const leaveTypes = ['annual', 'sick', 'casual', 'maternity', 'paternity', 'unpaid', 'compensatory', 'bereavement'];
 
@@ -398,6 +399,17 @@ const parseColomboDateTime = (value) => {
     return match ? new Date(`${match[1]}:${match[2] || '00'}+05:30`) : value;
 };
 
+const parseAttendanceDate = (value) => {
+    const date = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? new Date(`${value}T00:00:00`)
+        : new Date(value);
+    if (!Number.isFinite(date.getTime())) {
+        throw Object.assign(new Error('A valid attendance date is required'), { status: 400 });
+    }
+    date.setHours(0, 0, 0, 0);
+    return date;
+};
+
 const calculateWorkedMinutes = async (attendance) => {
     if (!attendance.checkInTime || !attendance.checkOutTime) {
         attendance.totalWorkedMinutes = 0;
@@ -438,9 +450,12 @@ export const markAttendance = asyncHandler(async (req, res) => {
 
     const emp = await Employee.findById(employeeId);
     if (!emp) { res.status(404); throw new Error('Employee not found'); }
+    if (!['admin', 'manager'].includes(req.user.role)
+        && String(emp.userId || '') !== String(req.user._id)) {
+        res.status(403); throw new Error('You can only submit attendance for your own employee record');
+    }
 
-    const attendanceDate = new Date(date);
-    attendanceDate.setHours(0, 0, 0, 0);
+    const attendanceDate = parseAttendanceDate(date);
 
     // Try to find existing record
     let att = await Attendance.findOne({ employeeId, date: attendanceDate });
@@ -503,13 +518,17 @@ export const getAttendance = asyncHandler(async (req, res) => {
     if (employeeId) filter.employeeId = employeeId;
     if (status) filter.status = status;
     if (date) {
-        const d = new Date(date); d.setHours(0, 0, 0, 0);
+        const d = parseAttendanceDate(date);
         const next = new Date(d); next.setDate(next.getDate() + 1);
         filter.date = { $gte: d, $lt: next };
     } else if (startDate || endDate) {
         filter.date = {};
-        if (startDate) filter.date.$gte = new Date(startDate);
-        if (endDate) filter.date.$lte = new Date(endDate);
+        if (startDate) filter.date.$gte = parseAttendanceDate(startDate);
+        if (endDate) {
+            const end = parseAttendanceDate(endDate);
+            end.setDate(end.getDate() + 1);
+            filter.date.$lt = end;
+        }
     }
 
     // Department filter requires employee lookup
@@ -545,8 +564,7 @@ export const bulkMarkAttendance = asyncHandler(async (req, res) => {
         res.status(400); throw new Error('date and records array required');
     }
 
-    const attendanceDate = new Date(date);
-    attendanceDate.setHours(0, 0, 0, 0);
+    const attendanceDate = parseAttendanceDate(date);
 
     const results = [];
     for (const r of records) {
@@ -712,11 +730,11 @@ const updateEmployeeLeaveBalance = async (employeeId, leave, direction, amount) 
 
 export const createLeaveRequest = asyncHandler(async (req, res) => {
     const {
-        employeeId, leaveType, fromDate, toDate, isHalfDay = false, halfDayPeriod,
-        reason, attachmentUrl, contactDuringLeave,
+        employeeId, leaveType, fromDate, toDate, isHalfDay: requestedHalfDay = false, halfDayPeriod,
+        durationHours: requestedDurationHours, reason, attachmentUrl, contactDuringLeave,
     } = req.body;
 
-    if (!employeeId || typeof isHalfDay !== 'boolean') {
+    if (!employeeId || typeof requestedHalfDay !== 'boolean') {
         res.status(400); throw new Error('Employee and valid half-day selection are required');
     }
     const emp = await Employee.findById(employeeId);
@@ -727,23 +745,25 @@ export const createLeaveRequest = asyncHandler(async (req, res) => {
     if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || to < from) {
         res.status(400); throw new Error('A valid leave date range is required');
     }
-    const isHalfDay = Boolean(rest.isHalfDay) || leaveType === 'half_day';
-    const durationHours = rest.durationHours === undefined ? undefined : Number(rest.durationHours);
+    const isHalfDay = requestedHalfDay || leaveType === 'half_day';
+    const durationHours = requestedDurationHours === undefined || requestedDurationHours === ''
+        ? undefined
+        : Number(requestedDurationHours);
     if ((isHalfDay || leaveType === 'short_leave') && colomboDateKey(from) !== colomboDateKey(to)) {
         res.status(400); throw new Error('Half-day and short leave requests must cover one date');
     }
-    if (!String(rest.reason || '').trim()) { res.status(400); throw new Error('A leave reason is required'); }
+    if (!String(reason || '').trim()) { res.status(400); throw new Error('A leave reason is required'); }
 
     const result = await withEmployeeLeaveLock(emp._id, async () => {
         const leaveDraft = {
             employeeId: emp._id, leaveType, fromDate: from, toDate: to, isHalfDay,
-            halfDayPeriod: rest.halfDayPeriod, reason: String(rest.reason).trim(),
-            attachmentUrl: rest.attachmentUrl, durationHours,
+            halfDayPeriod, reason: String(reason).trim(),
+            attachmentUrl, contactDuringLeave, durationHours,
         };
         const { scheduledHoursPerDay, attendancePolicy } = await validateLeavePolicyRules(emp, leaveDraft);
         await assertNoOverlappingLeave({
             employeeId: emp._id, fromDate: from, toDate: to,
-            isHalfDay, halfDayPeriod: rest.halfDayPeriod,
+            isHalfDay, halfDayPeriod,
         });
         const days = leaveType === 'short_leave'
             ? durationHours / scheduledHoursPerDay
@@ -781,6 +801,10 @@ export const getLeaveRequests = asyncHandler(async (req, res) => {
     if (employeeId) filter.employeeId = employeeId;
     if (status) filter.status = status;
     if (leaveType) filter.leaveType = leaveType;
+    if (!['admin', 'manager'].includes(req.user.role)) {
+        const employee = await Employee.findOne({ userId: req.user._id }).select('_id');
+        filter.employeeId = employee?._id || { $exists: false };
+    }
     if (startDate || endDate) {
         filter.fromDate = {};
         if (startDate) filter.fromDate.$gte = new Date(startDate);
@@ -793,7 +817,7 @@ export const getLeaveRequests = asyncHandler(async (req, res) => {
         LeaveRequest.find(filter)
             .populate({
                 path: 'employeeId',
-                select: 'firstName lastName employeeCode departmentId designationId',
+                select: 'firstName lastName employeeCode departmentId designationId userId employmentType workLocation',
                 populate: [
                     { path: 'departmentId', select: 'name' },
                     { path: 'designationId', select: 'name' },
@@ -804,30 +828,17 @@ export const getLeaveRequests = asyncHandler(async (req, res) => {
         LeaveRequest.countDocuments(filter),
     ]);
 
-    const employeeIds = [...new Set(leaves.map((leave) => leave.employeeId?._id?.toString()).filter(Boolean))];
-    const policies = await LeavePolicy.find({ employees: { $in: employeeIds } }).lean();
-    const policyByEmployee = new Map();
-    policies.forEach((policy) => policy.employees.forEach((id) => policyByEmployee.set(id.toString(), policy)));
-
     const data = await Promise.all(leaves.map(async (leave) => {
-        const employee = leave.employeeId;
-        const policy = employee && policyByEmployee.get(employee._id.toString());
-        const entitlement = getLeaveEntitlement(policy, leave.leaveType);
-        const summary = employee && entitlement
-            ? await getPolicyUsage(employee._id, leave.leaveType, new Date(leave.fromDate))
+        const policy = leave.employeeId
+            ? await resolvePolicy(LeavePolicy, leave.employeeId, new Date(leave.fromDate))
             : null;
         return {
             ...leave.toObject(),
-            leavePolicy: policy ? { _id: policy._id, name: policy.name } : null,
-            balanceSummary: entitlement && summary ? {
-                month: summary.month,
-                year: summary.year,
-                monthlyAllowed: entitlement.monthlyLimit,
-                monthlyUsed: summary.monthlyUsed,
-                monthlyRemaining: Math.max(0, entitlement.monthlyLimit - summary.monthlyUsed),
-                yearlyAllowed: entitlement.yearlyLimit,
-                yearlyUsed: summary.yearlyUsed,
-                yearlyRemaining: Math.max(0, entitlement.yearlyLimit - summary.yearlyUsed),
+            leavePolicy: policy ? {
+                _id: policy._id,
+                name: policy.name,
+                durationMonths: policy.durationMonths,
+                quotas: policy.quotas,
             } : null,
         };
     }));
@@ -926,6 +937,12 @@ export const rejectLeaveRequest = asyncHandler(async (req, res) => {
 export const cancelLeaveRequest = asyncHandler(async (req, res) => {
     const existing = await LeaveRequest.findById(req.params.id);
     if (!existing) { res.status(404); throw new Error('Leave not found'); }
+    if (!['admin', 'manager'].includes(req.user.role)) {
+        const employee = await Employee.findById(existing.employeeId).select('userId');
+        if (String(employee?.userId || '') !== String(req.user._id)) {
+            res.status(403); throw new Error('You can only cancel your own leave request');
+        }
+    }
     const leave = await withEmployeeLeaveLock(existing.employeeId, async () => {
         const cancelled = await LeaveRequest.findOneAndUpdate(
             { _id: existing._id, status: { $in: ['pending', 'approved'] } },

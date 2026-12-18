@@ -4,6 +4,7 @@ import AttendancePolicy from '../models/AttendancePolicy.js';
 import LeavePolicy from '../models/LeavePolicy.js';
 import Employee from '../models/Employee.js';
 import Department from '../models/Department.js';
+import { resolvePolicy } from '../services/policyCalculations.js';
 
 const policyFields = {
     attendance: [
@@ -66,6 +67,20 @@ const populate = (query) => query
     .populate('departmentId', 'name code');
 
 const list = (Model) => asyncHandler(async (req, res) => {
+    if (req.query.employeeId) {
+        if (!mongoose.isValidObjectId(req.query.employeeId)) {
+            throw badRequest('Select a valid employee');
+        }
+        const employee = await Employee.findById(req.query.employeeId);
+        if (!employee) { res.status(404); throw new Error('Employee not found'); }
+        const policy = await resolvePolicy(Model, employee);
+        const matchesSearch = !req.query.search
+            || policy?.name.toLowerCase().includes(String(req.query.search).trim().toLowerCase());
+        const data = policy && matchesSearch ? [policy] : [];
+        res.json({ success: true, count: data.length, data });
+        return;
+    }
+
     const filter = {};
     if (req.query.status) filter.status = req.query.status;
     const search = String(req.query.search || '').trim().slice(0, 100);

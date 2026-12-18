@@ -10,6 +10,9 @@ import {
     createSalaryStructure, getSalaryStructures, updateSalaryStructure, deleteSalaryStructure,
 } from '../controllers/hrController.js';
 import {
+    createAdvancePayment, getAdvancePayments, recordAdvanceRepayment,
+} from '../controllers/advancePaymentController.js';
+import {
     getPolicyBranches,
     listAttendancePolicies, createAttendancePolicy, updateAttendancePolicy, deleteAttendancePolicy,
     approveHrAttendancePolicy, approvePayrollAttendancePolicy,
@@ -25,6 +28,7 @@ router.use(protect);
 
 const hrOnly = authorize('admin', 'manager');
 const advanceManagers = authorize('admin', 'manager', 'accountant');
+const hrAndPayroll = authorize('admin', 'manager', 'accountant');
 
 // Departments
 router.route('/departments').get(getDepartments).post(hrOnly, createDepartment);
@@ -41,14 +45,6 @@ router.route('/employees/:id').get(getEmployeeById).put(hrOnly, updateEmployee).
 // Shifts
 router.route('/shifts').get(getShifts).post(hrOnly, createShift);
 router.route('/shifts/:id').put(hrOnly, updateShift).delete(hrOnly, deleteShift);
-
-// Attendance policies
-router.route('/attendance-policies').get(getAttendancePolicies).post(hrOnly, createAttendancePolicy);
-router.route('/attendance-policies/:id').put(hrOnly, updateAttendancePolicy).delete(hrOnly, deleteAttendancePolicy);
-
-// Leave policies
-router.route('/leave-policies').get(getLeavePolicies).post(hrOnly, createLeavePolicy);
-router.route('/leave-policies/:id').put(hrOnly, updateLeavePolicy).delete(hrOnly, deleteLeavePolicy);
 
 // Employee advances
 router.route('/advances').get(advanceManagers, getAdvancePayments).post(advanceManagers, createAdvancePayment);

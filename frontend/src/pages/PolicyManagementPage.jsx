@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
     Baby, CalendarDays, ChevronDown, Clock3, Coffee, HeartPulse, Pencil, Plus, Search, Shield, Sun, Timer, Trash2, X,
 } from 'lucide-react';
@@ -27,13 +28,13 @@ const weekDays = [
     { key: 0, label: 'Sun' },
 ];
 const leaveTypes = [
-    { type: 'annual', label: 'Annual Leave', qty: 7, unit: 'days', icon: CalendarDays, tone: 'bg-blue-50 text-blue-700' },
-    { type: 'sick', label: 'Medical Leave', qty: 4, unit: 'days', icon: HeartPulse, tone: 'bg-rose-50 text-rose-700' },
-    { type: 'casual', label: 'Casual Leave', qty: 4, unit: 'days', icon: Coffee, tone: 'bg-emerald-50 text-emerald-700' },
-    { type: 'half_day', label: 'Half Day', qty: 3, unit: 'sessions', icon: Sun, tone: 'bg-amber-50 text-amber-700' },
-    { type: 'short_leave', label: 'Short Leave', qty: 6, unit: 'hrs', icon: Timer, tone: 'bg-cyan-50 text-cyan-700' },
-    { type: 'maternity', label: 'Maternity Leave', qty: 42, unit: 'days', icon: Baby, tone: 'bg-violet-50 text-violet-700' },
-    { type: 'paternity', label: 'Paternity Leave', qty: 2, unit: 'days', icon: Baby, tone: 'bg-indigo-50 text-indigo-700' },
+    { type: 'annual', label: 'Annual Leave', qty: 7, unit: 'days', icon: <CalendarDays size={13} aria-hidden="true" />, tone: 'bg-blue-50 text-blue-700' },
+    { type: 'sick', label: 'Medical Leave', qty: 4, unit: 'days', icon: <HeartPulse size={13} aria-hidden="true" />, tone: 'bg-rose-50 text-rose-700' },
+    { type: 'casual', label: 'Casual Leave', qty: 4, unit: 'days', icon: <Coffee size={13} aria-hidden="true" />, tone: 'bg-emerald-50 text-emerald-700' },
+    { type: 'half_day', label: 'Half Day', qty: 3, unit: 'sessions', icon: <Sun size={13} aria-hidden="true" />, tone: 'bg-amber-50 text-amber-700' },
+    { type: 'short_leave', label: 'Short Leave', qty: 6, unit: 'hrs', icon: <Timer size={13} aria-hidden="true" />, tone: 'bg-cyan-50 text-cyan-700' },
+    { type: 'maternity', label: 'Maternity Leave', qty: 42, unit: 'days', icon: <Baby size={13} aria-hidden="true" />, tone: 'bg-violet-50 text-violet-700' },
+    { type: 'paternity', label: 'Paternity Leave', qty: 2, unit: 'days', icon: <Baby size={13} aria-hidden="true" />, tone: 'bg-indigo-50 text-indigo-700' },
 ];
 const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
 const primaryAction = 'min-h-10 !bg-indigo-700 hover:!bg-indigo-800 focus:!ring-indigo-500';
@@ -324,7 +325,7 @@ function QuotaEditor({ quotas, onChange }) {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                        {leaveTypes.map(({ type, label, unit, icon: Icon, tone }) => {
+                        {leaveTypes.map(({ type, label, unit, icon, tone }) => {
                             const quota = quotas.find((item) => item.type === type);
                             const changeNumber = (key) => (event) => updateQuota(type, key,
                                 event.target.value === '' ? '' : Number(event.target.value));
@@ -340,7 +341,7 @@ function QuotaEditor({ quotas, onChange }) {
                                     <th scope="row" className="whitespace-nowrap px-3 py-1.5 text-left font-semibold text-slate-900">
                                         <span className="inline-flex items-center gap-2">
                                             <span className={'grid size-6 shrink-0 place-items-center rounded-md ' + tone}>
-                                                <Icon size={13} aria-hidden="true" />
+                                                {icon}
                                             </span>
                                             {type === 'short_leave' ? 'Short Leave (hrs)' : label}
                                         </span>
@@ -705,12 +706,12 @@ function EmployeeScope({ policy, showLeaveScope = false }) {
     );
 }
 
-function PolicyCardHeader({ policy, icon: Icon, isLeave = false }) {
+function PolicyCardHeader({ policy, icon, isLeave = false }) {
     return (
         <header className="space-y-3 border-b border-slate-100 pb-3">
             <div className="flex items-start gap-3">
                 <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${isLeave ? 'bg-indigo-50 text-indigo-700' : 'bg-blue-50 text-blue-700'}`}>
-                    <Icon size={17} aria-hidden="true" />
+                    {icon}
                 </span>
                 <div className="min-w-0 flex-1">
                     <h3 className="break-words text-lg font-bold leading-snug text-slate-900">{policy.name}</h3>
@@ -761,7 +762,7 @@ function LeavePolicyCard({ policy }) {
     const eligibleTypes = (encashment?.eligibleTypes || []).map((type) =>
         leaveTypes.find((row) => row.type === type)?.label || type
     );
-    const quotaRows = leaveTypes.map(({ type, label, unit, icon: Icon, tone }) => {
+    const quotaRows = leaveTypes.map(({ type, label, unit, icon, tone }) => {
         const quota = policy.quotas?.find((item) => item.type === type);
         const customRate = Number(quota?.ratePerDay) || 0;
         const effectiveRate = quota?.deductExcess ? customRate : globalSalaryDeduction?.enabled ? globalRate : 0;
@@ -770,7 +771,7 @@ function LeavePolicyCard({ policy }) {
             <div key={type} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5">
                 <dt className="flex min-w-0 items-center gap-2 text-sm font-medium text-slate-700">
                     <span className={'grid size-6 shrink-0 place-items-center rounded-md ' + tone}>
-                        <Icon size={13} aria-hidden="true" />
+                        {icon}
                     </span>
                     <span className="min-w-0 break-words">{label}</span>
                 </dt>
@@ -801,7 +802,7 @@ function LeavePolicyCard({ policy }) {
 
     return (
         <>
-            <PolicyCardHeader policy={policy} icon={Shield} isLeave />
+            <PolicyCardHeader policy={policy} icon={<Shield size={17} aria-hidden="true" />} isLeave />
             <section className="mt-3 space-y-2" aria-labelledby={`${detailsId}-quotas`}>
                 <h4 id={`${detailsId}-quotas`} className="text-sm font-semibold text-slate-900">Leave Type Quotas</h4>
                 <div role="group" aria-label="Scrollable leave quotas" tabIndex={0}
@@ -919,7 +920,7 @@ function AttendancePolicyCard({ policy }) {
     ];
     return (
         <>
-            <PolicyCardHeader policy={policy} icon={Clock3} />
+            <PolicyCardHeader policy={policy} icon={<Clock3 size={17} aria-hidden="true" />} />
             <dl className="mt-2 divide-y divide-blue-100 rounded-lg bg-blue-50/70 px-3">
                 <DetailLine label="Working hours">{timeRange}</DetailLine>
                 <DetailLine label="Workdays">{workDays || 'Not set'}</DetailLine>
@@ -989,7 +990,8 @@ function PolicyCard({
 
 export default function PolicyManagementPage() {
     const user = useAuthStore((state) => state.user);
-    const [tab, setTab] = useState('leave');
+    const [searchParams] = useSearchParams();
+    const [tab, setTab] = useState(() => searchParams.get('tab') === 'attendance' ? 'attendance' : 'leave');
     const [search, setSearch] = useState('');
     const [formOpen, setFormOpen] = useState(false);
     const [formPolicy, setFormPolicy] = useState(null);

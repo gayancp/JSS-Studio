@@ -3,7 +3,7 @@ import {
     LayoutDashboard, Package, ShoppingCart, Users, Settings,
     FolderTree, Award, UserCircle, Tags, Warehouse, Boxes, Truck,
     ShoppingBag, FileText, Receipt, Wallet, Workflow, Factory, ShieldCheck,
-    RotateCcw, Wrench, AlertTriangle, FileMinus, Users as UsersIcon, Building2, Award, Clock, Calendar as CalendarIcon, Plane, Calculator, DollarSign
+    RotateCcw, Wrench, AlertTriangle, FileMinus, Users as UsersIcon, Building2, Clock, Calendar as CalendarIcon, Plane, Calculator, DollarSign
 } from 'lucide-react';
 
 const menuItems = [

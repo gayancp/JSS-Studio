@@ -134,10 +134,13 @@ export default function EmployeeDetailPage() {
                             <>
                                 <p className="mb-3 text-sm font-medium">{leavePolicy.name}</p>
                                 <div className="space-y-2 text-sm">
-                                    {leavePolicy.entitlements.map((entitlement) => (
-                                        <div key={entitlement.leaveType} className="flex justify-between gap-3">
-                                            <span className="text-gray-600 capitalize">{entitlement.leaveType.replace(/_/g, ' ')}</span>
-                                            <span className="text-right font-medium">{entitlement.monthlyLimit}/month · {entitlement.yearlyLimit}/year</span>
+                                    {(leavePolicy.quotas || []).map((quota) => (
+                                        <div key={quota.type} className="flex justify-between gap-3">
+                                            <span className="text-gray-600 capitalize">{quota.type.replace(/_/g, ' ')}</span>
+                                            <span className="text-right font-medium">
+                                                {quota.daysQty} {quota.type === 'short_leave' ? 'hours' : quota.type === 'half_day' ? 'sessions' : 'days'}
+                                                {' / '}{leavePolicy.durationMonths} month cycle
+                                            </span>
                                         </div>
                                     ))}
                                 </div>
