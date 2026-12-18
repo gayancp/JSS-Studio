@@ -11,6 +11,7 @@ import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
 import Modal from '../components/ui/Modal';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
+import HrManagementNav from '../components/hr/HrManagementNav';
 import { useHolidays, useCreateHoliday, useUpdateHoliday, useDeleteHoliday } from '../features/hr/useHr';
 
 export default function HolidaysPage() {
@@ -75,6 +76,7 @@ export default function HolidaysPage() {
         <div>
             <PageHeader title="Holiday Calendar" description="Public and company holidays"
                 actions={<Button variant="primary" onClick={openNew}><Plus size={16} className="mr-1.5" />Add Holiday</Button>} />
+            <HrManagementNav />
 
             <Card>
                 <div className="p-4 border-b">

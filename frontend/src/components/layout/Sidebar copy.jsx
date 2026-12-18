@@ -33,8 +33,8 @@ const menuItems = [
     { label: 'Repairs', icon: Wrench, path: '/repairs' },
     // HR Module
     { label: 'Employees', icon: UsersIcon, path: '/employees' },
-    { label: 'Departments', icon: Building2, path: '/departments' },
-    { label: 'Designations', icon: Award, path: '/designations' },
+    // { label: 'Departments', icon: Building2, path: '/departments' },
+    // { label: 'Designations', icon: Award, path: '/designations' },
     { label: 'Shifts', icon: Clock, path: '/shifts' },
     { label: 'Attendance', icon: CalendarIcon, path: '/attendance' },
     { label: 'Leave Requests', icon: Plane, path: '/leaves' },

@@ -29,6 +29,20 @@ export const shiftsApi = {
     delete: async (id) => (await api.delete(`/hr/shifts/${id}`)).data,
 };
 
+export const attendancePoliciesApi = {
+    list: async () => (await api.get('/hr/attendance-policies')).data,
+    create: async (data) => (await api.post('/hr/attendance-policies', data)).data,
+    update: async (id, data) => (await api.put(`/hr/attendance-policies/${id}`, data)).data,
+    delete: async (id) => (await api.delete(`/hr/attendance-policies/${id}`)).data,
+};
+
+export const leavePoliciesApi = {
+    list: async (params = {}) => (await api.get('/hr/leave-policies', { params })).data,
+    create: async (data) => (await api.post('/hr/leave-policies', data)).data,
+    update: async (id, data) => (await api.put(`/hr/leave-policies/${id}`, data)).data,
+    delete: async (id) => (await api.delete(`/hr/leave-policies/${id}`)).data,
+};
+
 export const attendanceApi = {
     list: async (params = {}) => (await api.get('/hr/attendance', { params })).data,
     mark: async (data) => (await api.post('/hr/attendance', data)).data,
@@ -77,9 +91,18 @@ export const salaryStructuresApi = {
 export const payrollApi = {
     list: async (params = {}) => (await api.get('/payroll', { params })).data,
     getById: async (id) => (await api.get(`/payroll/${id}`)).data,
+    getEmployeeSummary: async (employeeId, params = {}) => (
+        await api.get(`/payroll/employee/${employeeId}/summary`, { params })
+    ).data,
     process: async (data) => (await api.post('/payroll/process', data)).data,
     preview: async (data) => (await api.post('/payroll/preview', data)).data,
     approve: async (id) => (await api.patch(`/payroll/${id}/approve`)).data,
     markPaid: async (id) => (await api.patch(`/payroll/${id}/mark-paid`)).data,
     getPayslip: async (payrollId, employeeId) => (await api.get(`/payroll/${payrollId}/payslip/${employeeId}`)).data,
+};
+
+export const advancePaymentsApi = {
+    list: async (params = {}) => (await api.get('/hr/advances', { params })).data,
+    create: async (data) => (await api.post('/hr/advances', data)).data,
+    recordRepayment: async ({ id, data }) => (await api.patch(`/hr/advances/${id}/repayments`, data)).data,
 };

@@ -1,31 +1,36 @@
 import { useState } from 'react';
-import { Plus, CheckCircle, XCircle, Ban, Plane } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { Ban, CheckCircle, Clock3, FileText, Plane, X, XCircle } from 'lucide-react';
 
 import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
-import Table from '../components/ui/Table';
 import Badge from '../components/ui/Badge';
 import Select from '../components/ui/Select';
-import Input from '../components/ui/Input';
 import Textarea from '../components/ui/Textarea';
 import Modal from '../components/ui/Modal';
 import EmptyState from '../components/ui/EmptyState';
 import Pagination from '../components/ui/Pagination';
-import { useLeaves, useCreateLeave, useLeaveActions, useEmployees } from '../features/hr/useHr';
+import HrManagementNav from '../components/hr/HrManagementNav';
+import { useLeaves, useLeaveActions } from '../features/hr/useHr';
 import { useAuthStore } from '../store/authStore';
 
 const statusVariant = {
     pending: 'warning', approved: 'success', rejected: 'danger', cancelled: 'default',
 };
 
+const formatDate = (date) => date
+    ? new Date(date).toLocaleDateString('en-LK', { day: 'numeric', month: 'long', year: 'numeric' })
+    : '—';
+
+const fullName = (employee, fallback) => employee
+    ? `${employee.firstName || ''} ${employee.lastName || ''}`.trim()
+    : fallback || 'Employee';
+
 export default function LeaveRequestsPage() {
     const { user } = useAuthStore();
     const canApprove = ['admin', 'manager'].includes(user?.role);
-
     const [filters, setFilters] = useState({ status: '', page: 1, limit: 20 });
-    const [isFormOpen, setIsFormOpen] = useState(false);
+    const [selectedLeave, setSelectedLeave] = useState(null);
     const [actionModal, setActionModal] = useState(null);
     const [rejectReason, setRejectReason] = useState('');
 
@@ -35,8 +40,6 @@ export default function LeaveRequestsPage() {
     });
 
     const { data } = useLeaves(filters);
-    const { data: empData } = useEmployees({ status: 'active', limit: 500 });
-    const createM = useCreateLeave();
     const actions = useLeaveActions();
 
     const leaves = data?.data || [];
@@ -66,64 +69,26 @@ export default function LeaveRequestsPage() {
 
     const handleAction = async () => {
         const { type, leave } = actionModal;
-        try {
-            if (type === 'approve') await actions.approve.mutateAsync(leave._id);
-            else if (type === 'reject') await actions.reject.mutateAsync({ id: leave._id, reason: rejectReason });
-            else if (type === 'cancel') await actions.cancel.mutateAsync(leave._id);
-            setActionModal(null); setRejectReason('');
-        } catch { }
+        const onSuccess = () => {
+            setActionModal(null);
+            setRejectReason('');
+            setSelectedLeave(null);
+        };
+        if (type === 'approve') actions.approve.mutate(leave._id, { onSuccess });
+        else if (type === 'reject') actions.reject.mutate({ id: leave._id, reason: rejectReason }, { onSuccess });
+        else if (type === 'cancel') actions.cancel.mutate(leave._id, { onSuccess });
     };
 
-    const columns = [
-        { key: 'leaveNumber', label: 'Ref', render: (r) => <span className="font-mono text-xs">{r.leaveNumber}</span> },
-        {
-            key: 'employee', label: 'Employee', render: (r) => (
-                <div>
-                    <p className="font-medium text-sm">{r.employeeName}</p>
-                    <p className="text-xs text-gray-500 font-mono">{r.employeeCode}</p>
-                </div>
-            )
-        },
-        { key: 'type', label: 'Type', render: (r) => <Badge>{r.leaveType}</Badge> },
-        {
-            key: 'dates', label: 'Dates', render: (r) => (
-                <div>
-                    <p className="text-sm">{new Date(r.fromDate).toLocaleDateString('en-LK')} — {new Date(r.toDate).toLocaleDateString('en-LK')}</p>
-                    <p className="text-xs text-gray-500">{r.numberOfDays} day{r.numberOfDays > 1 ? 's' : ''}{r.isHalfDay ? ' (half)' : ''}</p>
-                </div>
-            )
-        },
-        { key: 'reason', label: 'Reason', render: (r) => <span className="text-sm truncate max-w-xs block">{r.reason}</span> },
-        { key: 'status', label: 'Status', render: (r) => <Badge variant={statusVariant[r.status]}>{r.status}</Badge> },
-        {
-            key: 'actions', label: 'Actions', width: '120px', render: (r) => (
-                <div className="flex gap-1">
-                    {r.status === 'pending' && canApprove && (
-                        <>
-                            <button onClick={() => setActionModal({ type: 'approve', leave: r })}
-                                className="p-1.5 hover:bg-green-50 text-green-600 rounded" title="Approve"><CheckCircle size={16} /></button>
-                            <button onClick={() => setActionModal({ type: 'reject', leave: r })}
-                                className="p-1.5 hover:bg-red-50 text-red-600 rounded" title="Reject"><XCircle size={16} /></button>
-                        </>
-                    )}
-                    {['pending', 'approved'].includes(r.status) && (
-                        <button onClick={() => setActionModal({ type: 'cancel', leave: r })}
-                            className="p-1.5 hover:bg-gray-100 rounded" title="Cancel"><Ban size={16} /></button>
-                    )}
-                </div>
-            )
-        },
-    ];
+    const balance = selectedLeave?.balanceSummary;
+    const employee = selectedLeave?.employeeId;
 
     return (
         <div>
-            <PageHeader title="Leave Requests" description="Manage employee leave applications"
-                actions={<Button variant="primary" onClick={() => setIsFormOpen(true)}>
-                    <Plus size={16} className="mr-1.5" /> Request Leave
-                </Button>} />
+            <PageHeader title="Leave Management" description="Review and manage employee leave applications" />
+            <HrManagementNav />
 
             <Card>
-                <div className="p-4 border-b flex gap-3">
+                <div className="border-b p-4">
                     <div className="w-48">
                         <Select placeholder="All Statuses"
                             options={[
@@ -132,16 +97,60 @@ export default function LeaveRequestsPage() {
                                 { value: 'rejected', label: 'Rejected' },
                                 { value: 'cancelled', label: 'Cancelled' },
                             ]}
-                            value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value, page: 1 }))} />
+                            value={filters.status}
+                            onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value, page: 1 }))} />
                     </div>
                 </div>
-                {leaves.length === 0
-                    ? <EmptyState icon={Plane} title="No leave requests" description="Submit a leave request" />
-                    : <>
-                        <Table columns={columns} data={leaves} />
-                        <Pagination page={filters.page} totalPages={data?.totalPages || 1} total={data?.total || 0}
-                            onPageChange={(p) => setFilters((f) => ({ ...f, page: p }))} />
-                    </>}
+                {!leaves.length
+                    ? <EmptyState icon={Plane} title="No leave requests" description="Employee applications will appear here when submitted." />
+                    : <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
+                        {leaves.map((leave) => {
+                            const employeeName = fullName(leave.employeeId, leave.employeeName);
+                            return (
+                                <div key={leave._id} role="button" tabIndex={0}
+                                    onClick={() => setSelectedLeave(leave)}
+                                    onKeyDown={(event) => {
+                                        if (event.key === 'Enter' || event.key === ' ') {
+                                            event.preventDefault();
+                                            setSelectedLeave(leave);
+                                        }
+                                    }}
+                                    className="cursor-pointer rounded-xl border border-gray-200 p-4 text-left transition hover:border-indigo-300 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div>
+                                            <h3 className="font-semibold text-gray-900">{employeeName}</h3>
+                                            <p className="mt-0.5 text-xs text-gray-500">{leave.employeeCode || leave.employeeId?.employeeCode || '—'}</p>
+                                        </div>
+                                        <Badge variant={statusVariant[leave.status]}>{leave.status}</Badge>
+                                    </div>
+                                    <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                                        <div>
+                                            <p className="text-xs text-gray-500">Job position</p>
+                                            <p className="font-medium">{leave.employeeId?.designationId?.name || '—'}</p>
+                                        </div>
+                                        <div>
+                                            <p className="text-xs text-gray-500">Department</p>
+                                            <p className="font-medium">{leave.employeeId?.departmentId?.name || '—'}</p>
+                                        </div>
+                                    </div>
+                                    <div className="mt-3 border-t pt-3">
+                                        <p className="text-xs text-gray-500">Leave dates</p>
+                                        <p className="mt-1 text-sm font-medium">
+                                            {formatDate(leave.fromDate)}{leave.fromDate !== leave.toDate ? ` – ${formatDate(leave.toDate)}` : ''}
+                                        </p>
+                                    </div>
+                                    <div className="mt-3 flex items-center justify-between text-xs text-gray-500">
+                                        <span className="capitalize">{leave.leaveType?.replace(/_/g, ' ')} · {leave.numberOfDays} day(s)</span>
+                                        <span>{leave.leaveNumber}</span>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>}
+                {!!leaves.length && (
+                    <Pagination page={filters.page} totalPages={data?.totalPages || 1} total={data?.total || 0}
+                        onPageChange={(page) => setFilters((current) => ({ ...current, page }))} />
+                )}
             </Card>
 
             <Modal isOpen={isFormOpen} onClose={() => setIsFormOpen(false)} title="New Leave Request" size="md">
@@ -201,21 +210,21 @@ export default function LeaveRequestsPage() {
                     <Button variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
                     <Button variant="primary" onClick={submitLeave} loading={createM.isPending}>Submit</Button>
                 </div>
-            </Modal>
+            )}
 
             <Modal isOpen={!!actionModal} onClose={() => { setActionModal(null); setRejectReason(''); }}
                 title={actionModal?.type === 'approve' ? 'Approve Leave' : actionModal?.type === 'reject' ? 'Reject Leave' : 'Cancel Leave'} size="md">
-                <div className="p-6 space-y-4">
+                <div className="space-y-4 p-6">
                     {actionModal?.type === 'reject' ? (
                         <Textarea label="Rejection Reason" required rows={3} value={rejectReason}
-                            onChange={(e) => setRejectReason(e.target.value)} />
+                            onChange={(event) => setRejectReason(event.target.value)} />
                     ) : (
                         <p>{actionModal?.type === 'approve'
                             ? `Approve ${actionModal?.leave?.numberOfDays} day(s) of ${actionModal?.leave?.leaveType} leave for ${actionModal?.leave?.employeeName}?`
-                            : `Cancel this leave request?`}</p>
+                            : 'Cancel this leave request?'}</p>
                     )}
                 </div>
-                <div className="flex justify-end gap-2 px-6 py-4 border-t bg-gray-50">
+                <div className="flex justify-end gap-2 border-t bg-gray-50 px-6 py-4">
                     <Button variant="outline" onClick={() => { setActionModal(null); setRejectReason(''); }}>Close</Button>
                     <Button variant={actionModal?.type === 'reject' ? 'danger' : 'primary'} onClick={handleAction}
                         loading={actions.approve.isPending || actions.reject.isPending || actions.cancel.isPending}>

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 const holidaySchema = new mongoose.Schema({
+    sourceId: { type: String, sparse: true, unique: true },
     name: { type: String, required: true, trim: true },
     date: { type: Date, required: true },
     type: {

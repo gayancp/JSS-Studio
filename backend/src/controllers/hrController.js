@@ -10,9 +10,70 @@ import Holiday from '../models/Holiday.js';
 import SalaryStructure from '../models/SalaryStructure.js';
 import AttendancePolicy from '../models/AttendancePolicy.js';
 import LeavePolicy from '../models/LeavePolicy.js';
-import { colomboDateKey, resolvePolicy } from '../services/policyCalculations.js';
 
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const leaveTypes = ['annual', 'sick', 'casual', 'maternity', 'paternity', 'unpaid', 'compensatory', 'bereavement'];
+
+const leaveDaysInRange = (leave, start, end) => {
+    const from = new Date(Math.max(new Date(leave.fromDate).getTime(), start.getTime()));
+    const to = new Date(Math.min(new Date(leave.toDate).getTime(), end.getTime() - 1));
+    if (from > to) return 0;
+    if (leave.isHalfDay) return 0.5;
+    return Math.floor((Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate())
+        - Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate())) / 86400000) + 1;
+};
+
+const getPolicyUsage = async (employeeId, leaveType, fromDate) => {
+    const year = fromDate.getUTCFullYear();
+    const yearStart = new Date(Date.UTC(year, 0, 1));
+    const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
+    const monthStart = new Date(Date.UTC(year, fromDate.getUTCMonth(), 1));
+    const monthEnd = new Date(Date.UTC(year, fromDate.getUTCMonth() + 1, 1));
+    const requests = await LeaveRequest.find({
+        employeeId,
+        leaveType,
+        status: { $in: ['pending', 'approved'] },
+        fromDate: { $lt: yearEnd },
+        toDate: { $gte: yearStart },
+    }).select('fromDate toDate numberOfDays isHalfDay');
+
+    const yearlyUsed = requests.reduce((sum, leave) => sum + leaveDaysInRange(leave, yearStart, yearEnd), 0);
+    const monthlyUsed = requests.reduce((sum, leave) => sum + leaveDaysInRange(leave, monthStart, monthEnd), 0);
+    return { yearlyUsed, monthlyUsed, month: fromDate.getUTCMonth(), year };
+};
+
+const getLeaveEntitlement = (policy, leaveType) => (
+    policy?.entitlements?.find((entitlement) => entitlement.leaveType === leaveType)
+);
+
+const leaveAllocationFor = (from, to, isHalfDay) => {
+    const allocations = new Map();
+    if (isHalfDay) {
+        allocations.set(`${from.getUTCFullYear()}-${from.getUTCMonth()}`, 0.5);
+        return allocations;
+    }
+    for (const date = new Date(from); date <= to; date.setUTCDate(date.getUTCDate() + 1)) {
+        const key = `${date.getUTCFullYear()}-${date.getUTCMonth()}`;
+        allocations.set(key, (allocations.get(key) || 0) + 1);
+    }
+    return allocations;
+};
+
+const exceedsLeavePolicy = async (employeeId, leaveType, from, to, isHalfDay, entitlement, includeRequest) => {
+    const allocations = leaveAllocationFor(from, to, isHalfDay);
+    for (const [period, requested] of allocations) {
+        const [year, month] = period.split('-').map(Number);
+        const periodStart = new Date(Date.UTC(year, month, 1));
+        const { monthlyUsed, yearlyUsed } = await getPolicyUsage(employeeId, leaveType, periodStart);
+        const yearlyRequested = [...allocations.entries()]
+            .filter(([key]) => Number(key.split('-')[0]) === year)
+            .reduce((sum, [, count]) => sum + count, 0);
+        const pendingMonthly = includeRequest ? 0 : requested;
+        const pendingYearly = includeRequest ? 0 : yearlyRequested;
+        if (monthlyUsed + pendingMonthly > entitlement.monthlyLimit
+            || yearlyUsed + pendingYearly > entitlement.yearlyLimit) return true;
+    }
+    return false;
+};
 
 // ============================================================
 // DEPARTMENTS
@@ -201,6 +262,129 @@ export const deleteShift = asyncHandler(async (req, res) => {
     const shift = await Shift.findById(req.params.id);
     if (!shift) { res.status(404); throw new Error('Shift not found'); }
     shift.deletedAt = new Date(); shift.isActive = false; await shift.save();
+    res.json({ success: true });
+});
+
+// ============================================================
+// LEAVE POLICIES
+// ============================================================
+
+const populateLeavePolicy = (query) => query.populate({
+    path: 'employees',
+    select: 'firstName lastName employeeCode departmentId designationId',
+    populate: [
+        { path: 'departmentId', select: 'name' },
+        { path: 'designationId', select: 'name' },
+    ],
+});
+
+const validatePolicyEmployees = async (employees) => {
+    if (employees.some((id) => !mongoose.isValidObjectId(id))) {
+        return false;
+    }
+    const count = await Employee.countDocuments({ _id: { $in: employees }, status: 'active' });
+    return count === employees.length;
+};
+
+export const getLeavePolicies = asyncHandler(async (req, res) => {
+    const filter = req.query.employeeId ? { employees: req.query.employeeId } : {};
+    const policies = await populateLeavePolicy(LeavePolicy.find(filter)).sort({ name: 1 });
+    res.json({ success: true, count: policies.length, data: policies });
+});
+
+export const createLeavePolicy = asyncHandler(async (req, res) => {
+    const { name, employees = [], entitlements = [] } = req.body;
+    if (!name?.trim() || !Array.isArray(employees) || !employees.length
+        || !Array.isArray(entitlements) || !entitlements.length
+        || new Set(employees.map(String)).size !== employees.length) {
+        res.status(400); throw new Error('Policy name, employees, and leave entitlements are required');
+    }
+    if (!await validatePolicyEmployees(employees)) {
+        res.status(400); throw new Error('Select existing active employees');
+    }
+    if (entitlements.some((item) => !leaveTypes.includes(item.leaveType)
+        || !Number.isFinite(Number(item.monthlyLimit)) || Number(item.monthlyLimit) < 0
+        || !Number.isFinite(Number(item.yearlyLimit)) || Number(item.yearlyLimit) < 0)
+        || new Set(entitlements.map((item) => item.leaveType)).size !== entitlements.length) {
+        res.status(400); throw new Error('Leave entitlements must contain valid, unique leave types and non-negative limits');
+    }
+    const assigned = await LeavePolicy.findOne({ employees: { $in: employees } });
+    if (assigned) {
+        res.status(409); throw new Error('An employee is already assigned to another leave policy');
+    }
+    const policy = await LeavePolicy.create({ name, employees, entitlements, createdBy: req.user._id });
+    res.status(201).json({ success: true, data: await populateLeavePolicy(LeavePolicy.findById(policy._id)) });
+});
+
+export const updateLeavePolicy = asyncHandler(async (req, res) => {
+    const { name, employees = [], entitlements = [] } = req.body;
+    if (!name?.trim() || !Array.isArray(employees) || !employees.length
+        || !Array.isArray(entitlements) || !entitlements.length
+        || new Set(employees.map(String)).size !== employees.length) {
+        res.status(400); throw new Error('Policy name, employees, and leave entitlements are required');
+    }
+    if (!await validatePolicyEmployees(employees)) {
+        res.status(400); throw new Error('Select existing active employees');
+    }
+    if (entitlements.some((item) => !leaveTypes.includes(item.leaveType)
+        || !Number.isFinite(Number(item.monthlyLimit)) || Number(item.monthlyLimit) < 0
+        || !Number.isFinite(Number(item.yearlyLimit)) || Number(item.yearlyLimit) < 0)
+        || new Set(entitlements.map((item) => item.leaveType)).size !== entitlements.length) {
+        res.status(400); throw new Error('Leave entitlements must contain valid, unique leave types and non-negative limits');
+    }
+    const existing = await LeavePolicy.findById(req.params.id);
+    if (!existing) { res.status(404); throw new Error('Leave policy not found'); }
+    const assigned = await LeavePolicy.findOne({
+        _id: { $ne: existing._id },
+        employees: { $in: employees },
+    });
+    if (assigned) {
+        res.status(409); throw new Error('An employee is already assigned to another leave policy');
+    }
+    existing.name = name;
+    existing.employees = employees;
+    existing.entitlements = entitlements;
+    await existing.save();
+    res.json({ success: true, data: await populateLeavePolicy(LeavePolicy.findById(existing._id)) });
+});
+
+export const deleteLeavePolicy = asyncHandler(async (req, res) => {
+    const policy = await LeavePolicy.findByIdAndDelete(req.params.id);
+    if (!policy) { res.status(404); throw new Error('Leave policy not found'); }
+    res.json({ success: true });
+});
+
+// ============================================================
+// ATTENDANCE POLICIES
+// ============================================================
+
+export const createAttendancePolicy = asyncHandler(async (req, res) => {
+    const policy = await AttendancePolicy.create({ ...req.body, createdBy: req.user._id });
+    const populated = await AttendancePolicy.findById(policy._id)
+        .populate('employees', 'firstName lastName employeeCode')
+        .populate('branchId', 'name warehouseCode');
+    res.status(201).json({ success: true, data: populated });
+});
+
+export const getAttendancePolicies = asyncHandler(async (req, res) => {
+    const policies = await AttendancePolicy.find()
+        .populate('employees', 'firstName lastName employeeCode')
+        .populate('branchId', 'name warehouseCode')
+        .sort({ createdAt: -1 });
+    res.json({ success: true, count: policies.length, data: policies });
+});
+
+export const updateAttendancePolicy = asyncHandler(async (req, res) => {
+    const policy = await AttendancePolicy.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true })
+        .populate('employees', 'firstName lastName employeeCode')
+        .populate('branchId', 'name warehouseCode');
+    if (!policy) { res.status(404); throw new Error('Attendance policy not found'); }
+    res.json({ success: true, data: policy });
+});
+
+export const deleteAttendancePolicy = asyncHandler(async (req, res) => {
+    const policy = await AttendancePolicy.findByIdAndDelete(req.params.id);
+    if (!policy) { res.status(404); throw new Error('Attendance policy not found'); }
     res.json({ success: true });
 });
 
@@ -527,8 +711,14 @@ const updateEmployeeLeaveBalance = async (employeeId, leave, direction, amount) 
 };
 
 export const createLeaveRequest = asyncHandler(async (req, res) => {
-    const { employeeId, leaveType, fromDate, toDate, ...rest } = req.body;
+    const {
+        employeeId, leaveType, fromDate, toDate, isHalfDay = false, halfDayPeriod,
+        reason, attachmentUrl, contactDuringLeave,
+    } = req.body;
 
+    if (!employeeId || typeof isHalfDay !== 'boolean') {
+        res.status(400); throw new Error('Employee and valid half-day selection are required');
+    }
     const emp = await Employee.findById(employeeId);
     if (!emp) { res.status(404); throw new Error('Employee not found'); }
 
@@ -601,16 +791,51 @@ export const getLeaveRequests = asyncHandler(async (req, res) => {
 
     const [leaves, total] = await Promise.all([
         LeaveRequest.find(filter)
-            .populate('employeeId', 'firstName lastName employeeCode departmentId leaveBalances')
+            .populate({
+                path: 'employeeId',
+                select: 'firstName lastName employeeCode departmentId designationId',
+                populate: [
+                    { path: 'departmentId', select: 'name' },
+                    { path: 'designationId', select: 'name' },
+                ],
+            })
             .populate('approvedBy', 'firstName lastName')
             .sort({ fromDate: -1 }).skip(skip).limit(Number(limit)),
         LeaveRequest.countDocuments(filter),
     ]);
 
+    const employeeIds = [...new Set(leaves.map((leave) => leave.employeeId?._id?.toString()).filter(Boolean))];
+    const policies = await LeavePolicy.find({ employees: { $in: employeeIds } }).lean();
+    const policyByEmployee = new Map();
+    policies.forEach((policy) => policy.employees.forEach((id) => policyByEmployee.set(id.toString(), policy)));
+
+    const data = await Promise.all(leaves.map(async (leave) => {
+        const employee = leave.employeeId;
+        const policy = employee && policyByEmployee.get(employee._id.toString());
+        const entitlement = getLeaveEntitlement(policy, leave.leaveType);
+        const summary = employee && entitlement
+            ? await getPolicyUsage(employee._id, leave.leaveType, new Date(leave.fromDate))
+            : null;
+        return {
+            ...leave.toObject(),
+            leavePolicy: policy ? { _id: policy._id, name: policy.name } : null,
+            balanceSummary: entitlement && summary ? {
+                month: summary.month,
+                year: summary.year,
+                monthlyAllowed: entitlement.monthlyLimit,
+                monthlyUsed: summary.monthlyUsed,
+                monthlyRemaining: Math.max(0, entitlement.monthlyLimit - summary.monthlyUsed),
+                yearlyAllowed: entitlement.yearlyLimit,
+                yearlyUsed: summary.yearlyUsed,
+                yearlyRemaining: Math.max(0, entitlement.yearlyLimit - summary.yearlyUsed),
+            } : null,
+        };
+    }));
+
     res.json({
         success: true, count: leaves.length, total,
         page: Number(page), totalPages: Math.ceil(total / Number(limit)),
-        data: leaves,
+        data,
     });
 });
 
