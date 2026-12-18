@@ -74,6 +74,9 @@ export const salaryStructuresApi = {
 export const payrollApi = {
     list: async (params = {}) => (await api.get('/payroll', { params })).data,
     getById: async (id) => (await api.get(`/payroll/${id}`)).data,
+    getEmployeeSummary: async (employeeId, params = {}) => (
+        await api.get(`/payroll/employee/${employeeId}/summary`, { params })
+    ).data,
     process: async (data) => (await api.post('/payroll/process', data)).data,
     preview: async (data) => (await api.post('/payroll/preview', data)).data,
     approve: async (id) => (await api.patch(`/payroll/${id}/approve`)).data,

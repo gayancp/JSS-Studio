@@ -56,7 +56,7 @@ const employeeName = (advance) => advance.employeeId
     ? `${advance.employeeId.firstName || ''} ${advance.employeeId.lastName || ''}`.trim()
     : advance.employeeName || 'Employee';
 
-export default function AdvancePaymentsPage() {
+export default function AdvancePaymentsPage({ embedded = false }) {
     const [filters, setFilters] = useState({ search: '', status: '', page: 1, limit: 20 });
     const [isAdvanceOpen, setIsAdvanceOpen] = useState(false);
     const [advanceForm, setAdvanceForm] = useState(emptyAdvanceForm);
@@ -243,11 +243,15 @@ export default function AdvancePaymentsPage() {
 
     return (
         <div>
-            <PageHeader
-                title="Advance Payments"
-                description="Issue and track employee advances, repayments, and outstanding balances"
-                actions={<Button variant="primary" onClick={openAdvanceForm}><Plus size={16} className="mr-1.5" />New Advance Payment</Button>}
-            />
+            {embedded
+                ? <div className="mb-4 flex justify-end">
+                    <Button variant="primary" onClick={openAdvanceForm}><Plus size={16} className="mr-1.5" />New Advance Payment</Button>
+                </div>
+                : <PageHeader
+                    title="Advance Payments"
+                    description="Issue and track employee advances, repayments, and outstanding balances"
+                    actions={<Button variant="primary" onClick={openAdvanceForm}><Plus size={16} className="mr-1.5" />New Advance Payment</Button>}
+                />}
 
             <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <Card className="flex items-center gap-4 p-5">

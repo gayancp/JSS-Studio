@@ -72,14 +72,12 @@ import ShiftsPage from './pages/ShiftsPage';
 import AttendancePage from './pages/AttendancePage';
 import LeaveRequestsPage from './pages/LeaveRequestsPage';
 import HolidaysPage from './pages/HolidaysPage';
-import SalaryStructuresPage from './pages/SalaryStructuresPage';
 import PayrollsPage from './pages/PayrollsPage';
 import PayrollDetailPage from './pages/PayrollDetailPage';
 import PayslipDetailPage from './pages/PayslipDetailPage';
 import PolicyManagementPage from './pages/PolicyManagementPage';
 import AttendancePoliciesPage from './pages/AttendancePoliciesPage';
 import LeavePoliciesPage from './pages/LeavePoliciesPage';
-import AdvancePaymentsPage from './pages/AdvancePaymentsPage';
 
 import ReportsPage from './pages/ReportsPage';
 import FinancialReportPage from './pages/FinancialReportPage';
@@ -199,13 +197,7 @@ function App() {
         <Route path="/policy-management" element={<PolicyManagementPage />} />
         <Route path="/attendance-policies" element={<AttendancePoliciesPage />} />
         <Route path="/leave-policies" element={<LeavePoliciesPage />} />
-        <Route path="/salary-structures" element={<SalaryStructuresPage />} />
         <Route path="/payroll" element={<PayrollsPage />} />
-        <Route path="/advance-payments" element={
-          <ProtectedRoute allowedRoles={['admin', 'manager', 'accountant']}>
-            <AdvancePaymentsPage />
-          </ProtectedRoute>
-        } />
         <Route path="/payroll/:id" element={<PayrollDetailPage />} />
         <Route path="/payroll/:payrollId/payslip/:employeeId" element={<PayslipDetailPage />} />
 

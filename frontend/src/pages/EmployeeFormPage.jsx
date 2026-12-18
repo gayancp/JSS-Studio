@@ -15,7 +15,7 @@ import {
     useEmployee, useCreateEmployee, useUpdateEmployee,
     useDepartments, useCreateDepartment, useDesignations, useCreateDesignation,
     useDeleteDepartment, useDeleteDesignation, useShifts, useCreateShift,
-    useDeleteShift, useSalaryStructures,
+    useDeleteShift,
 } from '../features/hr/useHr';
 
 function ManageableSelect({ label, placeholder, options, value, onChange, onAdd, onDelete }) {
@@ -99,7 +99,6 @@ export default function EmployeeFormPage() {
     const { data: deptsData } = useDepartments();
     const { data: designationsData } = useDesignations();
     const { data: shiftsData } = useShifts();
-    const { data: structuresData } = useSalaryStructures({ isActive: 'true' });
     const [quickAddType, setQuickAddType] = useState(null);
     const [quickAddForm, setQuickAddForm] = useState({});
     const [deletingOption, setDeletingOption] = useState(null);
@@ -116,7 +115,7 @@ export default function EmployeeFormPage() {
         workLocation: '', workShift: '',
         epfNumber: '', etfNumber: '', taxRegistrationNumber: '',
         bankDetails: { bankName: '', branchName: '', accountNumber: '', accountName: '' },
-        salaryStructureId: '', basicSalary: 0, commissionRate: 0,
+        basicSalary: 0, commissionRate: 0,
         status: 'active',
         notes: '',
     });
@@ -144,7 +143,6 @@ export default function EmployeeFormPage() {
                 epfNumber: e.epfNumber || '', etfNumber: e.etfNumber || '',
                 taxRegistrationNumber: e.taxRegistrationNumber || '',
                 bankDetails: e.bankDetails || { bankName: '', branchName: '', accountNumber: '', accountName: '' },
-                salaryStructureId: e.salaryStructureId?._id || '',
                 basicSalary: e.basicSalary || 0,
                 commissionRate: e.commissionRate || 0,
                 status: e.status || 'active',
@@ -179,7 +177,6 @@ export default function EmployeeFormPage() {
             designationId: form.designationId || undefined,
             reportsToId: form.reportsToId || undefined,
             workShift: form.workShift || undefined,
-            salaryStructureId: form.salaryStructureId || undefined,
             probationEndDate: form.employmentType === 'permanent'
                 ? undefined
                 : form.probationEndDate || undefined,
@@ -257,7 +254,6 @@ export default function EmployeeFormPage() {
     const deptOptions = (deptsData?.data || []).map((d) => ({ value: d._id, label: d.name }));
     const designationOptions = (designationsData?.data || []).map((d) => ({ value: d._id, label: d.name }));
     const shiftOptions = (shiftsData?.data || []).map((s) => ({ value: s._id, label: s.name }));
-    const structureOptions = (structuresData?.data || []).map((s) => ({ value: s._id, label: s.name }));
     const quickAddTitles = {
         department: 'Add Department',
         designation: 'Add Designation',
@@ -448,8 +444,6 @@ export default function EmployeeFormPage() {
 
                     {tab === 'compensation' && (
                         <>
-                            <Select label="Salary Structure" placeholder="None (use basic only)" options={structureOptions}
-                                value={form.salaryStructureId} onChange={(e) => update('salaryStructureId', e.target.value)} />
                             <div className="grid grid-cols-2 gap-4">
                                 <Input label="Basic Salary (LKR/month)" type="number" step="0.01" min="0"
                                     value={form.basicSalary} onChange={(e) => update('basicSalary', e.target.value)} />
@@ -457,7 +451,7 @@ export default function EmployeeFormPage() {
                                     value={form.commissionRate} onChange={(e) => update('commissionRate', e.target.value)} />
                             </div>
                             <div className="bg-blue-50 border border-blue-200 rounded p-3 text-sm text-blue-900 mt-2">
-                                <strong>Payroll tip:</strong> Allowances from the salary structure will be added on top of basic when payroll runs. EPF (8% employee + 12% employer) and ETF (3%) auto-calculate. APIT income tax applies if gross exceeds LKR 150,000/month.
+                                <strong>Payroll tip:</strong> EPF (8% employee + 12% employer) and ETF (3%) are calculated automatically. APIT income tax is calculated when payroll is processed.
                             </div>
                             <Textarea label="Notes" rows={3} value={form.notes} onChange={(e) => update('notes', e.target.value)} />
                         </>
