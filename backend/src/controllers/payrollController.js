@@ -1,12 +1,22 @@
 import asyncHandler from 'express-async-handler';
+import mongoose from 'mongoose';
 import Payroll from '../models/Payroll.js';
 import Employee from '../models/Employee.js';
+import AdvancePayment from '../models/AdvancePayment.js';
 import Attendance from '../models/Attendance.js';
 import LeaveRequest from '../models/LeaveRequest.js';
 import Holiday from '../models/Holiday.js';
 import { calculatePayslip } from '../services/payrollCalculator.js';
 import SalesOrder from '../models/SalesOrder.js';
 import Expense from '../models/Expense.js';
+import AttendancePolicy from '../models/AttendancePolicy.js';
+import LeavePolicy from '../models/LeavePolicy.js';
+import {
+    calculateAttendancePolicyAmounts,
+    calculateLeavePolicyAmounts,
+    colomboDateKey,
+    resolvePolicy,
+} from '../services/policyCalculations.js';
 
 /**
  * Get total sales commission for employee in a month
@@ -62,7 +72,7 @@ const getEmployeeMonthAttendance = async (employeeId, year, month) => {
     const records = await Attendance.find({
         employeeId,
         date: { $gte: start, $lte: end },
-    });
+    }).populate('shiftId', 'breakMinutes');
 
     let daysPresent = 0;
     let daysAbsent = 0;
@@ -101,6 +111,150 @@ const getEmployeeMonthAttendance = async (employeeId, year, month) => {
         leaveDays,
         unpaidLeaveDays,
         overtimeHours: +(overtimeMinutes / 60).toFixed(2),
+        attendanceRecords: records,
+        approvedLeaves,
+    };
+};
+
+const getPolicyAdjustments = async (employee, attendance, year, month) => {
+    const periodStart = new Date(Date.UTC(year, month - 1, 1));
+    const periodEnd = new Date(Date.UTC(year, month, 0));
+    const [attendancePolicy, leavePolicy] = await Promise.all([
+        resolvePolicy(AttendancePolicy, employee, periodEnd),
+        resolvePolicy(LeavePolicy, employee, periodEnd),
+    ]);
+
+    let attendanceAmounts = null;
+    if (attendancePolicy) {
+        const holidays = await Holiday.find({
+            isActive: true, date: { $gte: periodStart, $lte: periodEnd },
+        }).select('date');
+        const approvedLeaveDates = [];
+        for (const leave of attendance.approvedLeaves) {
+            for (let cursor = new Date(`${colomboDateKey(leave.fromDate)}T00:00:00.000Z`);
+                cursor <= new Date(`${colomboDateKey(leave.toDate)}T00:00:00.000Z`);
+                cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+                approvedLeaveDates.push(cursor.toISOString().slice(0, 10));
+            }
+        }
+        attendanceAmounts = calculateAttendancePolicyAmounts({
+            policy: attendancePolicy,
+            attendance: attendance.attendanceRecords.map((record) => ({
+                date: record.date,
+                status: record.status,
+                leaveId: record.leaveId,
+                checkInTime: record.checkInTime,
+                lateMinutes: record.lateMinutes,
+                overtimeMinutes: record.overtimeMinutes,
+                overtimeApproved: record.overtimeApproved,
+                totalWorkedMinutes: record.totalWorkedMinutes,
+                breakDeducted: record.breakDeducted,
+                breakMinutes: record.shiftId?.breakMinutes,
+            })),
+            approvedLeaveDates,
+            holidays: holidays.map((holiday) => holiday.date),
+            periodStart,
+            periodEnd,
+            basicSalary: employee.basicSalary,
+        });
+    }
+
+    let leaveAmounts = null;
+    if (leavePolicy) {
+        const leaves = await LeaveRequest.find({
+            employeeId: employee._id,
+            status: 'approved',
+            fromDate: { $lte: periodEnd },
+            toDate: { $gte: leavePolicy.effectiveFrom },
+        });
+        const shortLeave = leaves.find((leave) => leave.leaveType === 'short_leave');
+        leaveAmounts = calculateLeavePolicyAmounts({
+            policy: leavePolicy,
+            leaves,
+            periodStart,
+            periodEnd,
+            scheduledHoursPerDay: attendancePolicy?.workingHours?.hoursPerDay
+                || shortLeave?.scheduledHoursPerDay || 8,
+        });
+    }
+    return { attendanceAmounts, leaveAmounts };
+};
+
+const calculateEmployeePayslip = ({
+    employee, attendance, commission, policyAdjustments, workingDays, overtimeRatePerHour,
+}) => {
+    const earnings = [];
+    if (employee.salaryStructureId?.components) {
+        employee.salaryStructureId.components
+            .filter((component) => component.type === 'earning')
+            .forEach((component) => {
+                const amount = component.calculationType === 'fixed'
+                    ? component.amount || 0
+                    : component.calculationType === 'percentage_of_basic'
+                        ? employee.basicSalary * (component.percentage || 0) / 100 : 0;
+                earnings.push({
+                    name: component.name,
+                    amount,
+                    type: 'allowance',
+                    isTaxable: component.isTaxable !== false,
+                    isEpfable: true,
+                });
+            });
+    }
+    if (commission > 0) {
+        earnings.push({ name: 'Sales Commission', amount: commission, type: 'bonus', isTaxable: true, isEpfable: false });
+    }
+
+    const deductions = [];
+    const attendanceAmounts = policyAdjustments.attendanceAmounts;
+    const leaveAmounts = policyAdjustments.leaveAmounts;
+    if (attendanceAmounts?.overtimeAmount > 0) {
+        earnings.push({
+            name: 'Overtime',
+            amount: attendanceAmounts.overtimeAmount,
+            type: 'overtime',
+            isTaxable: true,
+            isEpfable: false,
+        });
+    }
+    if (leaveAmounts?.encashment > 0) {
+        earnings.push({
+            name: 'Unused Leave Encashment',
+            amount: leaveAmounts.encashment,
+            type: 'allowance',
+            isTaxable: true,
+            isEpfable: false,
+        });
+    }
+    if (attendanceAmounts?.lateDeduction > 0) {
+        deductions.push({ name: 'Late Deductions', amount: attendanceAmounts.lateDeduction, type: 'late_deduction' });
+    }
+    if (attendanceAmounts?.absenceDeduction > 0) {
+        deductions.push({ name: 'Absence Deductions', amount: attendanceAmounts.absenceDeduction, type: 'absence_deduction' });
+    }
+    if (leaveAmounts?.excessDeduction > 0) {
+        deductions.push({ name: 'Excess Leave Deductions', amount: leaveAmounts.excessDeduction, type: 'excess_leave' });
+    }
+
+    const policyOvertime = Boolean(attendanceAmounts);
+    const overtimeHours = policyOvertime ? attendanceAmounts.overtimeHours : attendance.overtimeHours;
+    const result = calculatePayslip({
+        basicSalary: employee.basicSalary,
+        earnings,
+        otherDeductions: deductions,
+        attendance: {
+            workingDays: attendanceAmounts?.scheduledDays ?? workingDays,
+            daysPresent: attendance.daysPresent,
+            unpaidLeaveDays: attendance.unpaidLeaveDays,
+            overtimeHours: policyOvertime ? 0 : overtimeHours,
+        },
+        overtimeRate: policyOvertime ? 0 : overtimeRatePerHour,
+    });
+    return {
+        calculation: result,
+        workingDays: attendanceAmounts?.scheduledDays ?? workingDays,
+        overtimeHours,
+        daysPresent: attendanceAmounts?.daysPresent ?? attendance.daysPresent,
     };
 };
 
@@ -111,8 +265,12 @@ const getEmployeeMonthAttendance = async (employeeId, year, month) => {
 export const processPayroll = asyncHandler(async (req, res) => {
     const { periodMonth, periodYear, includeEmployeeIds, overtimeRatePerHour = 0 } = req.body;
 
-    if (!periodMonth || !periodYear) {
-        res.status(400); throw new Error('periodMonth and periodYear are required');
+    if (!Number.isInteger(Number(periodMonth)) || Number(periodMonth) < 1 || Number(periodMonth) > 12
+        || !Number.isInteger(Number(periodYear)) || Number(periodYear) < 2000) {
+        res.status(400); throw new Error('A valid payroll month and year are required');
+    }
+    if (!Number.isFinite(Number(overtimeRatePerHour)) || Number(overtimeRatePerHour) < 0) {
+        res.status(400); throw new Error('overtimeRatePerHour must be a non-negative number');
     }
 
     // Check if payroll for this period already exists
@@ -144,60 +302,22 @@ export const processPayroll = asyncHandler(async (req, res) => {
             getEmployeeMonthAttendance(emp._id, periodYear, periodMonth),
             getEmployeeCommission(emp.userId, periodYear, periodMonth, emp.commissionRate || 0),
         ]);
-
-        // Build earnings from salary structure
-        const structureEarnings = [];
-        if (emp.salaryStructureId?.components) {
-            emp.salaryStructureId.components
-                .filter((c) => c.type === 'earning')
-                .forEach((c) => {
-                    let amount = 0;
-                    if (c.calculationType === 'fixed') amount = c.amount || 0;
-                    else if (c.calculationType === 'percentage_of_basic') amount = (emp.basicSalary * (c.percentage || 0)) / 100;
-                    structureEarnings.push({
-                        name: c.name,
-                        amount,
-                        type: 'allowance',
-                        isTaxable: c.isTaxable !== false,
-                        isEpfable: true,
-                    });
-                });
-        }
-
-        // Add sales commission if any
-        if (commission > 0) {
-            structureEarnings.push({
-                name: 'Sales Commission',
-                amount: commission,
-                type: 'bonus',
-                isTaxable: true,
-                isEpfable: false,
-            });
-        }
-
-        const calc = calculatePayslip({
-            basicSalary: emp.basicSalary,
-            earnings: structureEarnings,
-            otherDeductions: [], // advances/loans can be added per-employee later
-            attendance: {
-                workingDays,
-                daysPresent: attendance.daysPresent,
-                unpaidLeaveDays: attendance.unpaidLeaveDays,
-                overtimeHours: attendance.overtimeHours,
-            },
-            overtimeRate: overtimeRatePerHour,
+        const policyAdjustments = await getPolicyAdjustments(emp, attendance, periodYear, periodMonth);
+        const result = calculateEmployeePayslip({
+            employee: emp, attendance, commission, policyAdjustments, workingDays, overtimeRatePerHour,
         });
+        const calc = result.calculation;
 
         payslips.push({
             employeeId: emp._id,
             employeeCode: emp.employeeCode,
             employeeName: emp.fullName,
-            workingDays,
-            daysPresent: attendance.daysPresent,
+            workingDays: result.workingDays,
+            daysPresent: result.daysPresent,
             daysAbsent: attendance.daysAbsent,
             leaveDays: attendance.leaveDays,
             unpaidLeaveDays: attendance.unpaidLeaveDays,
-            overtimeHours: attendance.overtimeHours,
+            overtimeHours: result.overtimeHours,
             basicSalary: emp.basicSalary,
             earnings: calc.earnings,
             grossEarnings: calc.grossEarnings,
@@ -208,7 +328,8 @@ export const processPayroll = asyncHandler(async (req, res) => {
             etfContribution: calc.etfContribution,
             apitAmount: calc.apitAmount,
             netPay: calc.netPay,
-            paymentStatus: 'pending',
+            paymentStatus: calc.reviewFlags.length ? 'on_hold' : 'pending',
+            reviewFlags: calc.reviewFlags,
         });
     }
 
@@ -248,6 +369,95 @@ export const getPayrolls = asyncHandler(async (req, res) => {
         success: true, count: list.length, total,
         page: Number(page), totalPages: Math.ceil(total / Number(limit)),
         data: list,
+    });
+});
+
+export const getEmployeePayrollSummary = asyncHandler(async (req, res) => {
+    const { employeeId } = req.params;
+    const year = req.query.year === undefined || req.query.year === 'all'
+        ? null
+        : Number(req.query.year);
+
+    if (!mongoose.isValidObjectId(employeeId)) {
+        res.status(400); throw new Error('Select a valid employee');
+    }
+    if (year !== null && (!Number.isInteger(year) || year < 1900 || year > 9999)) {
+        res.status(400); throw new Error('Enter a valid payroll year');
+    }
+
+    const employee = await Employee.findById(employeeId).select('_id');
+    if (!employee) { res.status(404); throw new Error('Employee not found'); }
+
+    const payrollFilter = { 'payslips.employeeId': employee._id };
+    if (year !== null) payrollFilter.periodYear = year;
+
+    const [payrolls, advanceRows] = await Promise.all([
+        Payroll.find(payrollFilter)
+            .select('payrollNumber periodMonth periodYear status payslips')
+            .sort({ periodYear: -1, periodMonth: -1 }),
+        AdvancePayment.aggregate([
+            { $match: { employeeId: employee._id, deletedAt: null } },
+            {
+                $group: {
+                    _id: null,
+                    totalIssued: { $sum: '$amount' },
+                    totalRepaid: { $sum: '$repaidAmount' },
+                    outstandingBalance: { $sum: '$outstandingBalance' },
+                    activeCount: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
+                    count: { $sum: 1 },
+                },
+            },
+        ]),
+    ]);
+
+    const periods = payrolls.map((payroll) => {
+        const payslip = payroll.payslips.find((item) => item.employeeId.toString() === employeeId);
+        return {
+            payrollId: payroll._id,
+            payrollNumber: payroll.payrollNumber,
+            periodMonth: payroll.periodMonth,
+            periodYear: payroll.periodYear,
+            status: payroll.status,
+            grossEarnings: payslip.grossEarnings || 0,
+            totalDeductions: payslip.totalDeductions || 0,
+            epfEmployeeContribution: payslip.epfEmployeeContribution || 0,
+            epfEmployerContribution: payslip.epfEmployerContribution || 0,
+            etfContribution: payslip.etfContribution || 0,
+            apitAmount: payslip.apitAmount || 0,
+            advanceDeducted: payslip.advanceDeducted || 0,
+            netPay: payslip.netPay || 0,
+        };
+    });
+
+    const totals = periods.reduce((result, period) => {
+        result.grossEarnings += period.grossEarnings;
+        result.totalDeductions += period.totalDeductions;
+        result.epfEmployeeContribution += period.epfEmployeeContribution;
+        result.epfEmployerContribution += period.epfEmployerContribution;
+        result.etfContribution += period.etfContribution;
+        result.apitAmount += period.apitAmount;
+        result.advanceDeducted += period.advanceDeducted;
+        result.netPay += period.netPay;
+        return result;
+    }, {
+        grossEarnings: 0,
+        totalDeductions: 0,
+        epfEmployeeContribution: 0,
+        epfEmployerContribution: 0,
+        etfContribution: 0,
+        apitAmount: 0,
+        advanceDeducted: 0,
+        netPay: 0,
+    });
+
+    Object.keys(totals).forEach((key) => { totals[key] = +totals[key].toFixed(2); });
+    const advances = advanceRows[0] || {
+        totalIssued: 0, totalRepaid: 0, outstandingBalance: 0, activeCount: 0, count: 0,
+    };
+
+    res.json({
+        success: true,
+        data: { year: year ?? 'all', totals, advances, periods },
     });
 });
 
@@ -349,6 +559,12 @@ export const getEmployeePayslip = asyncHandler(async (req, res) => {
 export const previewPayslip = asyncHandler(async (req, res) => {
     const { employeeId, periodMonth, periodYear, overtimeRatePerHour = 0 } = req.body;
 
+    if (!employeeId || !Number.isInteger(Number(periodMonth)) || Number(periodMonth) < 1
+        || Number(periodMonth) > 12 || !Number.isInteger(Number(periodYear)) || Number(periodYear) < 2000
+        || !Number.isFinite(Number(overtimeRatePerHour)) || Number(overtimeRatePerHour) < 0) {
+        res.status(400);
+        throw new Error('Provide an employee, valid payroll month/year and a non-negative overtime rate');
+    }
     const emp = await Employee.findById(employeeId).populate('salaryStructureId');
     if (!emp) { res.status(404); throw new Error('Employee not found'); }
 
@@ -357,37 +573,19 @@ export const previewPayslip = asyncHandler(async (req, res) => {
         getEmployeeMonthAttendance(emp._id, periodYear, periodMonth),
         getEmployeeCommission(emp.userId, periodYear, periodMonth, emp.commissionRate || 0),
     ]);
-
-    const structureEarnings = [];
-    if (emp.salaryStructureId?.components) {
-        emp.salaryStructureId.components
-            .filter((c) => c.type === 'earning')
-            .forEach((c) => {
-                let amount = 0;
-                if (c.calculationType === 'fixed') amount = c.amount || 0;
-                else if (c.calculationType === 'percentage_of_basic') amount = (emp.basicSalary * (c.percentage || 0)) / 100;
-                structureEarnings.push({ name: c.name, amount });
-            });
-    }
-
-    if (commission > 0) {
-        structureEarnings.push({ name: 'Sales Commission', amount: commission });
-    }
-
-    const calc = calculatePayslip({
-        basicSalary: emp.basicSalary,
-        earnings: structureEarnings,
-        attendance: {
-            workingDays,
-            daysPresent: attendance.daysPresent,
-            unpaidLeaveDays: attendance.unpaidLeaveDays,
-            overtimeHours: attendance.overtimeHours,
-        },
-        overtimeRate: overtimeRatePerHour,
+    const policyAdjustments = await getPolicyAdjustments(emp, attendance, periodYear, periodMonth);
+    const result = calculateEmployeePayslip({
+        employee: emp, attendance, commission, policyAdjustments, workingDays, overtimeRatePerHour,
     });
 
     res.json({
         success: true,
-        data: { employee: emp, workingDays, attendance, calculation: calc },
+        data: {
+            employee: emp,
+            workingDays: result.workingDays,
+            overtimeHours: result.overtimeHours,
+            attendance: { ...attendance, daysPresent: result.daysPresent },
+            calculation: result.calculation,
+        },
     });
 });

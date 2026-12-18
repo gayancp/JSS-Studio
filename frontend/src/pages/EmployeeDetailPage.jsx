@@ -5,7 +5,7 @@ import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
-import { useEmployee } from '../features/hr/useHr';
+import { useEmployee, useLeavePolicies } from '../features/hr/useHr';
 
 const statusVariant = {
     active: 'success', on_leave: 'warning', probation: 'info',
@@ -16,7 +16,9 @@ export default function EmployeeDetailPage() {
     const { id } = useParams();
     const navigate = useNavigate();
     const { data, isLoading } = useEmployee(id);
+    const { data: policyData } = useLeavePolicies({ employeeId: id });
     const emp = data?.data;
+    const leavePolicy = policyData?.data?.[0];
 
     const fmt = (n) => new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', minimumFractionDigits: 2 }).format(n || 0);
     const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-LK') : '—';
@@ -127,15 +129,23 @@ export default function EmployeeDetailPage() {
                     </Card>
 
                     <Card className="p-6">
-                        <h3 className="text-sm font-semibold mb-4">Leave Balances</h3>
-                        <div className="space-y-2 text-sm">
-                            {Object.entries(emp.leaveBalances || {}).map(([k, v]) => (
-                                <div key={k} className="flex justify-between">
-                                    <span className="text-gray-600 capitalize">{k}</span>
-                                    <span className="font-medium">{v} days</span>
+                        <h3 className="text-sm font-semibold mb-4">Applied Leave Policy</h3>
+                        {leavePolicy ? (
+                            <>
+                                <p className="mb-3 text-sm font-medium">{leavePolicy.name}</p>
+                                <div className="space-y-2 text-sm">
+                                    {(leavePolicy.quotas || []).map((quota) => (
+                                        <div key={quota.type} className="flex justify-between gap-3">
+                                            <span className="text-gray-600 capitalize">{quota.type.replace(/_/g, ' ')}</span>
+                                            <span className="text-right font-medium">
+                                                {quota.daysQty} {quota.type === 'short_leave' ? 'hours' : quota.type === 'half_day' ? 'sessions' : 'days'}
+                                                {' / '}{leavePolicy.durationMonths} month cycle
+                                            </span>
+                                        </div>
+                                    ))}
                                 </div>
-                            ))}
-                        </div>
+                            </>
+                        ) : <p className="text-sm text-gray-500">No leave policy assigned.</p>}
                     </Card>
                 </div>
             </div>

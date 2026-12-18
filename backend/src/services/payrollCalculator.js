@@ -80,27 +80,44 @@ export const calculatePayslip = ({
     attendance = {},
     overtimeRate = 0,
 }) => {
-    const basic = Number(basicSalary) || 0;
+    const basic = Number(basicSalary);
+    if (!Number.isFinite(basic) || basic < 0) {
+        throw new Error('basicSalary must be a non-negative finite number');
+    }
+    const amount = (value, label) => {
+        const parsed = Number(value);
+        if (!Number.isFinite(parsed) || parsed < 0) {
+            throw new Error(`${label} must be a non-negative finite number`);
+        }
+        return parsed;
+    };
+    const safeEarnings = earnings.map((earning) => ({
+        ...earning, amount: +amount(earning.amount, `${earning.name || 'Earning'} amount`).toFixed(2),
+    }));
+    const safeDeductions = otherDeductions.map((deduction) => ({
+        ...deduction, amount: +amount(deduction.amount, `${deduction.name || 'Deduction'} amount`).toFixed(2),
+    }));
+    const safeOvertimeRate = amount(overtimeRate, 'overtimeRate');
+    const otHours = amount(attendance.overtimeHours ?? 0, 'overtimeHours');
 
     // Calculate proportional basic if unpaid leave
-    const totalWorkingDays = Math.max(1, attendance.workingDays || 26);
-    const unpaidLeave = Number(attendance.unpaidLeaveDays) || 0;
-    const paidDays = totalWorkingDays - unpaidLeave;
+    const configuredWorkingDays = amount(attendance.workingDays ?? 26, 'workingDays');
+    const totalWorkingDays = Math.max(1, configuredWorkingDays);
+    const unpaidLeave = amount(attendance.unpaidLeaveDays ?? 0, 'unpaidLeaveDays');
     const unpaidLeaveDeduction = unpaidLeave > 0 ? +((basic / totalWorkingDays) * unpaidLeave).toFixed(2) : 0;
-    const effectiveBasic = basic - unpaidLeaveDeduction;
+    const effectiveBasic = +(basic - unpaidLeaveDeduction).toFixed(2);
 
     // Overtime earnings
-    const otHours = Number(attendance.overtimeHours) || 0;
-    const otAmount = +(otHours * overtimeRate).toFixed(2);
+    const otAmount = +(otHours * safeOvertimeRate).toFixed(2);
 
     // Build earnings list
     const allEarnings = [];
     allEarnings.push({ name: 'Basic Salary', amount: effectiveBasic, type: 'fixed', isTaxable: true, isEpfable: true });
 
-    earnings.forEach((e) => {
+    safeEarnings.forEach((e) => {
         allEarnings.push({
             name: e.name,
-            amount: Number(e.amount) || 0,
+            amount: e.amount,
             type: e.type || 'allowance',
             isTaxable: e.isTaxable !== false,
             isEpfable: e.isEpfable !== false, // allowances are usually EPF-able in SL
@@ -144,18 +161,20 @@ export const calculatePayslip = ({
     // Other deductions (loans, advances, etc.)
     let advanceDeducted = 0;
     let loanDeducted = 0;
-    otherDeductions.forEach((d) => {
+    safeDeductions.forEach((d) => {
         allDeductions.push({
             name: d.name,
-            amount: Number(d.amount) || 0,
+            amount: d.amount,
             type: d.type || 'other',
         });
-        if (d.type === 'advance') advanceDeducted += Number(d.amount) || 0;
-        if (d.type === 'loan') loanDeducted += Number(d.amount) || 0;
+        if (d.type === 'advance') advanceDeducted += d.amount;
+        if (d.type === 'loan') loanDeducted += d.amount;
     });
 
     const totalDeductions = +allDeductions.reduce((s, d) => s + d.amount, 0).toFixed(2);
     const netPay = +(grossEarnings - totalDeductions).toFixed(2);
+    const reviewFlags = [];
+    if (!Number.isFinite(netPay) || netPay < 0) reviewFlags.push('negative_or_invalid_net_pay');
 
     return {
         basicSalary: basic,
@@ -176,5 +195,6 @@ export const calculatePayslip = ({
         advanceDeducted: +advanceDeducted.toFixed(2),
         loanDeducted: +loanDeducted.toFixed(2),
         netPay,
+        reviewFlags,
     };
 };
