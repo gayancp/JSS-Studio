@@ -33,12 +33,41 @@ export default function LeaveRequestsPage() {
     const [selectedLeave, setSelectedLeave] = useState(null);
     const [actionModal, setActionModal] = useState(null);
     const [rejectReason, setRejectReason] = useState('');
+
+    const [form, setForm] = useState({
+        employeeId: '', leaveType: 'annual', fromDate: '', toDate: '',
+        isHalfDay: false, durationHours: '', attachmentUrl: '', reason: '',
+    });
+
     const { data } = useLeaves(filters);
     const actions = useLeaveActions();
 
     const leaves = data?.data || [];
+    const empOptions = (empData?.data || []).map((e) => ({ value: e._id, label: `${e.firstName} ${e.lastName} (${e.employeeCode})` }));
 
-    const handleAction = () => {
+    const computeDays = () => {
+        if (!form.fromDate || !form.toDate) return 0;
+        if (form.leaveType === 'short_leave') return Number(form.durationHours) || 0;
+        if (form.isHalfDay) return 0.5;
+        const from = new Date(form.fromDate); const to = new Date(form.toDate);
+        return Math.floor((to - from) / (1000 * 60 * 60 * 24)) + 1;
+    };
+
+    const submitLeave = async () => {
+        if (!form.employeeId || !form.fromDate || !form.toDate || !form.reason) {
+            toast.error('All fields required'); return;
+        }
+        try {
+            await createM.mutateAsync(form);
+            setIsFormOpen(false);
+            setForm({
+                employeeId: '', leaveType: 'annual', fromDate: '', toDate: '',
+                isHalfDay: false, durationHours: '', attachmentUrl: '', reason: '',
+            });
+        } catch { }
+    };
+
+    const handleAction = async () => {
         const { type, leave } = actionModal;
         const onSuccess = () => {
             setActionModal(null);
@@ -124,92 +153,62 @@ export default function LeaveRequestsPage() {
                 )}
             </Card>
 
-            {selectedLeave && (
-                <div className="fixed inset-0 z-40 flex justify-end bg-gray-900/40" onClick={() => setSelectedLeave(null)}>
-                    <aside className="h-full w-full max-w-xl overflow-y-auto bg-white shadow-2xl"
-                        onClick={(event) => event.stopPropagation()} aria-label="Leave request details">
-                        <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-6 py-4">
-                            <div>
-                                <p className="text-xs font-medium uppercase tracking-wide text-indigo-600">Leave request</p>
-                                <h2 className="mt-1 text-lg font-semibold">{selectedLeave.leaveNumber}</h2>
-                            </div>
-                            <button onClick={() => setSelectedLeave(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100" aria-label="Close details">
-                                <X size={20} />
-                            </button>
+            <Modal isOpen={isFormOpen} onClose={() => setIsFormOpen(false)} title="New Leave Request" size="md">
+                <div className="p-6 space-y-4">
+                    <Select label="Employee" required placeholder="Select..."
+                        options={empOptions} value={form.employeeId}
+                        onChange={(e) => setForm((f) => ({ ...f, employeeId: e.target.value }))} />
+                    <div className="grid grid-cols-2 gap-4">
+                        <Select label="Leave Type"
+                            options={[
+                                { value: 'annual', label: 'Annual' },
+                                { value: 'sick', label: 'Sick' },
+                                { value: 'half_day', label: 'Half Day' },
+                                { value: 'short_leave', label: 'Short Leave (hours)' },
+                                { value: 'casual', label: 'Casual' },
+                                { value: 'maternity', label: 'Maternity' },
+                                { value: 'paternity', label: 'Paternity' },
+                                { value: 'unpaid', label: 'Unpaid' },
+                                { value: 'bereavement', label: 'Bereavement' },
+                            ]}
+                            value={form.leaveType} onChange={(e) => setForm((f) => ({
+                                ...f, leaveType: e.target.value,
+                                isHalfDay: e.target.value === 'short_leave' ? false
+                                    : e.target.value === 'half_day' ? true : f.isHalfDay,
+                            }))} />
+                        <div className="flex items-end pb-2">
+                            <label className="flex items-center gap-2 text-sm">
+                                <input type="checkbox" checked={form.isHalfDay && form.leaveType !== 'short_leave'}
+                                    disabled={['short_leave', 'half_day'].includes(form.leaveType)}
+                                    onChange={(e) => setForm((f) => ({ ...f, isHalfDay: e.target.checked }))} />
+                                Half day
+                            </label>
                         </div>
-                        <div className="space-y-6 p-6">
-                            <section>
-                                <div className="flex items-center justify-between gap-3">
-                                    <h3 className="text-xl font-semibold">{fullName(employee, selectedLeave.employeeName)}</h3>
-                                    <Badge variant={statusVariant[selectedLeave.status]}>{selectedLeave.status}</Badge>
-                                </div>
-                                <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
-                                    <div><p className="text-gray-500">Job position</p><p className="mt-1 font-medium">{employee?.designationId?.name || '—'}</p></div>
-                                    <div><p className="text-gray-500">Department</p><p className="mt-1 font-medium">{employee?.departmentId?.name || '—'}</p></div>
-                                    <div><p className="text-gray-500">Employee ID</p><p className="mt-1 font-medium">{employee?.employeeCode || selectedLeave.employeeCode || '—'}</p></div>
-                                    <div><p className="text-gray-500">Applied policy</p><p className="mt-1 font-medium">{selectedLeave.leavePolicy?.name || 'No policy assigned'}</p></div>
-                                </div>
-                            </section>
-
-                            <section className="rounded-xl border border-gray-200 p-4">
-                                <div className="flex items-center gap-2 text-sm font-semibold"><Clock3 size={16} /> Leave dates</div>
-                                <p className="mt-3 text-sm">{formatDate(selectedLeave.fromDate)}{selectedLeave.fromDate !== selectedLeave.toDate ? ` – ${formatDate(selectedLeave.toDate)}` : ''}</p>
-                                <p className="mt-1 text-sm text-gray-500">{selectedLeave.numberOfDays} day(s) · {selectedLeave.leaveType?.replace(/_/g, ' ')}</p>
-                            </section>
-
-                            <section>
-                                <h3 className="text-sm font-semibold">Leave allowance · {balance ? `${balance.month + 1}/${balance.year}` : 'Policy limits unavailable'}</h3>
-                                {balance ? (
-                                    <div className="mt-3 grid grid-cols-2 gap-3">
-                                        <div className="rounded-xl bg-indigo-50 p-4">
-                                            <p className="text-xs font-medium text-indigo-700">This month</p>
-                                            <p className="mt-2 text-sm">Allowed <strong>{balance.monthlyAllowed}</strong> days</p>
-                                            <p className="mt-1 text-sm">Used / reserved <strong>{balance.monthlyUsed}</strong></p>
-                                            <p className="mt-1 text-sm">Remaining <strong>{balance.monthlyRemaining}</strong></p>
-                                        </div>
-                                        <div className="rounded-xl bg-emerald-50 p-4">
-                                            <p className="text-xs font-medium text-emerald-700">This year</p>
-                                            <p className="mt-2 text-sm">Allowed <strong>{balance.yearlyAllowed}</strong> days</p>
-                                            <p className="mt-1 text-sm">Used / reserved <strong>{balance.yearlyUsed}</strong></p>
-                                            <p className="mt-1 text-sm">Remaining <strong>{balance.yearlyRemaining}</strong></p>
-                                        </div>
-                                    </div>
-                                ) : <p className="mt-2 text-sm text-amber-700">Assign this employee a leave policy with a matching leave type to calculate the allowance.</p>}
-                            </section>
-
-                            <section>
-                                <h3 className="text-sm font-semibold">Description</h3>
-                                <p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{selectedLeave.reason || 'No description provided.'}</p>
-                            </section>
-
-                            <section>
-                                <h3 className="text-sm font-semibold">Attached documents</h3>
-                                {selectedLeave.attachmentUrl ? (
-                                    <a href={selectedLeave.attachmentUrl} target="_blank" rel="noreferrer"
-                                        className="mt-2 inline-flex items-center gap-2 text-sm text-indigo-600 hover:underline">
-                                        <FileText size={16} /> View attached document
-                                    </a>
-                                ) : <p className="mt-2 text-sm text-gray-500">No documents attached.</p>}
-                            </section>
-                        </div>
-                        <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t bg-white px-6 py-4">
-                            {selectedLeave.status === 'pending' && canApprove && (
-                                <>
-                                    <Button variant="danger" onClick={() => setActionModal({ type: 'reject', leave: selectedLeave })}>
-                                        <XCircle size={16} className="mr-1.5" />Reject
-                                    </Button>
-                                    <Button variant="primary" onClick={() => setActionModal({ type: 'approve', leave: selectedLeave })}>
-                                        <CheckCircle size={16} className="mr-1.5" />Approve
-                                    </Button>
-                                </>
-                            )}
-                            {['pending', 'approved'].includes(selectedLeave.status) && (
-                                <Button variant="outline" onClick={() => setActionModal({ type: 'cancel', leave: selectedLeave })}>
-                                    <Ban size={16} className="mr-1.5" />Cancel request
-                                </Button>
-                            )}
-                        </div>
-                    </aside>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                        <Input label="From Date" required type="date" value={form.fromDate}
+                            onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))} />
+                        <Input label="To Date" required type="date" value={form.toDate}
+                            onChange={(e) => setForm((f) => ({ ...f, toDate: e.target.value }))} />
+                    </div>
+                    <p className="text-sm">
+                        {form.leaveType === 'short_leave' ? 'Duration (hours)' : 'Total days'}:
+                        {' '}<strong>{computeDays()}</strong>
+                    </p>
+                    {form.leaveType === 'short_leave' && (
+                        <Input label="Short Leave Duration (hours)" required type="number" min="0.1" step="0.1"
+                            value={form.durationHours}
+                            onChange={(e) => setForm((f) => ({ ...f, durationHours: e.target.value }))} />
+                    )}
+                    <Textarea label="Reason" required rows={3} value={form.reason}
+                        onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} />
+                    <Input label="Supporting Document URL" type="url" placeholder="https://..."
+                        value={form.attachmentUrl}
+                        onChange={(e) => setForm((f) => ({ ...f, attachmentUrl: e.target.value }))} />
+                </div>
+                <div className="flex justify-end gap-2 px-6 py-4 border-t bg-gray-50">
+                    <Button variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
+                    <Button variant="primary" onClick={submitLeave} loading={createM.isPending}>Submit</Button>
                 </div>
             )}
 

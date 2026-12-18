@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
     departmentsApi, designationsApi, employeesApi, shiftsApi, attendancePoliciesApi, leavePoliciesApi,
-    attendanceApi, leavesApi, holidaysApi, salaryStructuresApi, payrollApi, advancePaymentsApi,
+    attendanceApi, leavesApi, holidaysApi, salaryStructuresApi, payrollApi, advancePaymentsApi,policiesApi
 } from './hrApi';
 
 const onErr = (err) => toast.error(err.response?.data?.message || 'Failed');
@@ -52,6 +52,7 @@ export const useDeleteLeavePolicy = () => { const qc = useQueryClient(); return 
 export const useAttendance = (filters = {}) => useQuery({ queryKey: ['attendance', filters], queryFn: () => attendanceApi.list(filters), placeholderData: (prev) => prev });
 export const useMarkAttendance = () => { const qc = useQueryClient(); return useMutation({ mutationFn: attendanceApi.mark, onSuccess: () => { invalidate(qc, ['attendance'])(); toast.success('Marked'); }, onError: onErr }); };
 export const useBulkMarkAttendance = () => { const qc = useQueryClient(); return useMutation({ mutationFn: attendanceApi.bulkMark, onSuccess: (r) => { invalidate(qc, ['attendance'])(); toast.success(`Marked ${r.count} records`); }, onError: onErr }); };
+export const useApproveAttendanceOvertime = () => { const qc = useQueryClient(); return useMutation({ mutationFn: attendanceApi.approveOvertime, onSuccess: () => { invalidate(qc, ['attendance'])(); toast.success('Overtime approved'); }, onError: onErr }); };
 
 // Leaves
 export const useLeaves = (filters = {}) => useQuery({ queryKey: ['leaves', filters], queryFn: () => leavesApi.list(filters), placeholderData: (prev) => prev });
@@ -64,6 +65,74 @@ export const useLeaveActions = () => {
         cancel: useMutation({ mutationFn: leavesApi.cancel, onSuccess: () => { invalidate(qc, ['leaves', 'employees'])(); toast.success('Cancelled'); }, onError: onErr }),
     };
 };
+
+export const usePolicyBranches = () => useQuery({
+        queryKey: ['policyBranches'],
+        queryFn: policiesApi.branches,
+        staleTime: 300000,
+    });
+export const useAttendancePolicies = (search = '') => useQuery({
+        queryKey: ['attendancePolicies', search],
+        queryFn: () => policiesApi.attendanceList(search ? { search } : {}),
+    });
+export const useLeavePolicies = (search = '') => useQuery({
+        queryKey: ['leavePolicies', search],
+        queryFn: () => policiesApi.leaveList(search ? { search } : {}),
+    });
+
+const usePolicyMutation = (mutationFn, queryKey, message) => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn,
+        onSuccess: () => {
+            qc.invalidateQueries({ queryKey: [queryKey] });
+            toast.success(message);
+        },
+        onError: onErr,
+    });
+};
+export const useSaveAttendancePolicy = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, data }) => id
+            ? policiesApi.attendanceUpdate(id, data) : policiesApi.attendanceCreate(data),
+        onSuccess: () => {
+            qc.invalidateQueries({ queryKey: ['attendancePolicies'] });
+            toast.success('Policy saved and awaiting approval');
+        },
+        onError: onErr,
+    });
+};
+export const useDeleteAttendancePolicy = () => usePolicyMutation(
+    ({ id }) => policiesApi.attendanceDelete(id), 'attendancePolicies', 'Policy archived'
+);
+export const useApproveHrAttendancePolicy = () => usePolicyMutation(
+    ({ id }) => policiesApi.attendanceHrApproval(id), 'attendancePolicies', 'HR approval recorded'
+);
+export const useApprovePayrollAttendancePolicy = () => usePolicyMutation(
+    ({ id }) => policiesApi.attendancePayrollApproval(id), 'attendancePolicies', 'Payroll approval recorded'
+);
+export const useSaveLeavePolicy = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, data }) => id
+            ? policiesApi.leaveUpdate(id, data) : policiesApi.leaveCreate(data),
+        onSuccess: () => {
+            qc.invalidateQueries({ queryKey: ['leavePolicies'] });
+            toast.success('Policy saved and awaiting approval');
+        },
+        onError: onErr,
+    });
+};
+export const useDeleteLeavePolicy = () => usePolicyMutation(
+    ({ id }) => policiesApi.leaveDelete(id), 'leavePolicies', 'Policy archived'
+);
+export const useApproveHrLeavePolicy = () => usePolicyMutation(
+    ({ id }) => policiesApi.leaveHrApproval(id), 'leavePolicies', 'HR approval recorded'
+);
+export const useApprovePayrollLeavePolicy = () => usePolicyMutation(
+    ({ id }) => policiesApi.leavePayrollApproval(id), 'leavePolicies', 'Payroll approval recorded'
+);
 
 // Holidays
 export const useHolidays = (filters = {}) => useQuery({ queryKey: ['holidays', filters], queryFn: () => holidaysApi.list(filters) });

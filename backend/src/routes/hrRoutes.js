@@ -4,17 +4,21 @@ import {
     createDesignation, getDesignations, updateDesignation, deleteDesignation,
     createEmployee, getEmployees, getEmployeeById, updateEmployee, deleteEmployee,
     createShift, getShifts, updateShift, deleteShift,
-    createAttendancePolicy, getAttendancePolicies, updateAttendancePolicy, deleteAttendancePolicy,
-    createLeavePolicy, getLeavePolicies, updateLeavePolicy, deleteLeavePolicy,
-    markAttendance, getAttendance, bulkMarkAttendance,
+    markAttendance, getAttendance, bulkMarkAttendance, approveAttendanceOvertime,
     createLeaveRequest, getLeaveRequests, approveLeaveRequest, rejectLeaveRequest, cancelLeaveRequest,
     createHoliday, getHolidays, updateHoliday, deleteHoliday,
     createSalaryStructure, getSalaryStructures, updateSalaryStructure, deleteSalaryStructure,
 } from '../controllers/hrController.js';
 import {
-    createAdvancePayment, getAdvancePayments, recordAdvanceRepayment,
-} from '../controllers/advancePaymentController.js';
+    getPolicyBranches,
+    listAttendancePolicies, createAttendancePolicy, updateAttendancePolicy, deleteAttendancePolicy,
+    approveHrAttendancePolicy, approvePayrollAttendancePolicy,
+    listLeavePolicies, createLeavePolicy, updateLeavePolicy, deleteLeavePolicy,
+    approveHrLeavePolicy, approvePayrollLeavePolicy,
+} from '../controllers/policyController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
+import { validate } from '../middleware/validateMiddleware.js';
+import { attendancePolicySchema, leavePolicySchema } from '../validators/policyValidator.js';
 
 const router = express.Router();
 router.use(protect);
@@ -53,6 +57,7 @@ router.patch('/advances/:id/repayments', advanceManagers, recordAdvanceRepayment
 // Attendance
 router.route('/attendance').get(getAttendance).post(hrOnly, markAttendance);
 router.post('/attendance/bulk', hrOnly, bulkMarkAttendance);
+router.patch('/attendance/:id/approve-overtime', hrOnly, approveAttendanceOvertime);
 
 // Leave
 router.route('/leaves').get(getLeaveRequests).post(createLeaveRequest);
@@ -67,5 +72,24 @@ router.route('/holidays/:id').put(hrOnly, updateHoliday).delete(hrOnly, deleteHo
 // Salary structures
 router.route('/salary-structures').get(getSalaryStructures).post(hrOnly, createSalaryStructure);
 router.route('/salary-structures/:id').put(hrOnly, updateSalaryStructure).delete(hrOnly, deleteSalaryStructure);
+
+// Policies
+router.get('/policy-branches', hrAndPayroll, getPolicyBranches);
+router.route('/attendance-policies')
+    .get(hrAndPayroll, listAttendancePolicies)
+    .post(hrOnly, validate(attendancePolicySchema), createAttendancePolicy);
+router.route('/attendance-policies/:id')
+    .put(hrOnly, validate(attendancePolicySchema), updateAttendancePolicy)
+    .delete(hrOnly, deleteAttendancePolicy);
+router.patch('/attendance-policies/:id/approvals/hr', hrOnly, approveHrAttendancePolicy);
+router.patch('/attendance-policies/:id/approvals/payroll', authorize('admin', 'accountant'), approvePayrollAttendancePolicy);
+router.route('/leave-policies')
+    .get(hrAndPayroll, listLeavePolicies)
+    .post(hrOnly, validate(leavePolicySchema), createLeavePolicy);
+router.route('/leave-policies/:id')
+    .put(hrOnly, validate(leavePolicySchema), updateLeavePolicy)
+    .delete(hrOnly, deleteLeavePolicy);
+router.patch('/leave-policies/:id/approvals/hr', hrOnly, approveHrLeavePolicy);
+router.patch('/leave-policies/:id/approvals/payroll', authorize('admin', 'accountant'), approvePayrollLeavePolicy);
 
 export default router;

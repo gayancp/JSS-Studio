@@ -47,6 +47,23 @@ export const attendanceApi = {
     list: async (params = {}) => (await api.get('/hr/attendance', { params })).data,
     mark: async (data) => (await api.post('/hr/attendance', data)).data,
     bulkMark: async (data) => (await api.post('/hr/attendance/bulk', data)).data,
+    approveOvertime: async (id) => (await api.patch(`/hr/attendance/${id}/approve-overtime`)).data,
+};
+
+export const policiesApi = {
+    branches: async () => (await api.get('/hr/policy-branches')).data,
+    attendanceList: async (params = {}) => (await api.get('/hr/attendance-policies', { params })).data,
+    attendanceCreate: async (data) => (await api.post('/hr/attendance-policies', data)).data,
+    attendanceUpdate: async (id, data) => (await api.put(`/hr/attendance-policies/${id}`, data)).data,
+    attendanceDelete: async (id) => (await api.delete(`/hr/attendance-policies/${id}`)).data,
+    attendanceHrApproval: async (id) => (await api.patch(`/hr/attendance-policies/${id}/approvals/hr`)).data,
+    attendancePayrollApproval: async (id) => (await api.patch(`/hr/attendance-policies/${id}/approvals/payroll`)).data,
+    leaveList: async (params = {}) => (await api.get('/hr/leave-policies', { params })).data,
+    leaveCreate: async (data) => (await api.post('/hr/leave-policies', data)).data,
+    leaveUpdate: async (id, data) => (await api.put(`/hr/leave-policies/${id}`, data)).data,
+    leaveDelete: async (id) => (await api.delete(`/hr/leave-policies/${id}`)).data,
+    leaveHrApproval: async (id) => (await api.patch(`/hr/leave-policies/${id}/approvals/hr`)).data,
+    leavePayrollApproval: async (id) => (await api.patch(`/hr/leave-policies/${id}/approvals/payroll`)).data,
 };
 
 export const leavesApi = {

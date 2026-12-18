@@ -11,10 +11,14 @@ const attendanceSchema = new mongoose.Schema({
     checkInTime: Date,
     checkOutTime: Date,
     totalWorkedMinutes: { type: Number, default: 0 },
+    breakDeducted: { type: Boolean, default: false },
 
     lateMinutes: { type: Number, default: 0 },
     earlyLeaveMinutes: { type: Number, default: 0 },
-    overtimeMinutes: { type: Number, default: 0 },
+    overtimeMinutes: { type: Number, min: 0, default: 0 },
+    overtimeApproved: { type: Boolean, default: false },
+    overtimeApprovedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    overtimeApprovedAt: { type: Date, default: null },
 
     status: {
         type: String,
