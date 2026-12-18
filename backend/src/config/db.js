@@ -11,7 +11,7 @@ const connectDB = async () => {
     }
 
     if (!cached.promise) {
-        const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI || 'mongodb+srv://gayanchinthaka1010_db_user:Y3RfSwUUXCL1pttj@cluster0.wdshxys.mongodb.net/jssstudio';
+        const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI || 'mongodb://localhost:27017/jss_studio';
         cached.promise = mongoose.connect(mongoUri).then((conn) => {
             console.log(`✓ MongoDB Connected: ${conn.connection.host}`);
             return conn;
