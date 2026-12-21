@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-    Baby, CalendarDays, ChevronDown, Clock3, Coffee, HeartPulse, Pencil, Plus, Search, Shield, Sun, Timer, Trash2, X,
+    Baby, CalendarDays, Check, ChevronDown, Clock3, Coffee, HeartPulse, Pencil, Plus, Search, Shield, Sun, Timer, Trash2, X,
 } from 'lucide-react';
 
 import Badge from '../components/ui/Badge';
@@ -694,7 +694,7 @@ function EmployeeScope({ policy, showLeaveScope = false }) {
         || [employee?.firstName, employee?.lastName].filter(Boolean).join(' ')
         || (employee ? employee.employeeCode : null);
     return (
-        <p className="break-words text-sm leading-snug text-slate-600">
+        <p className="break-words text-xs leading-snug text-slate-600">
             {[
                 ...(showLeaveScope ? [policy.departmentId?.name || 'All departments',
                     employmentTypes.find((type) => type.value === policy.employmentType && type.value !== 'all')?.label
@@ -708,17 +708,17 @@ function EmployeeScope({ policy, showLeaveScope = false }) {
 
 function PolicyCardHeader({ policy, icon, isLeave = false }) {
     return (
-        <header className="space-y-3 border-b border-slate-100 pb-3">
+        <header className="-mx-4 -mt-4 space-y-3 rounded-t-xl border-b border-slate-200 bg-slate-100 px-4 py-3">
             <div className="flex items-start gap-3">
                 <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${isLeave ? 'bg-indigo-50 text-indigo-700' : 'bg-blue-50 text-blue-700'}`}>
                     {icon}
                 </span>
                 <div className="min-w-0 flex-1">
-                    <h3 className="break-words text-lg font-bold leading-snug text-slate-900">{policy.name}</h3>
+                    <h3 className="break-words text-base font-bold leading-snug text-slate-900">{policy.name}</h3>
                     <EmployeeScope policy={policy} showLeaveScope={isLeave} />
                 </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1 [&_span.rounded-full]:!px-1.5 [&_span.rounded-full]:!py-0.5 [&_span.rounded-full]:!text-[10px]">
                 <StatusBadge policy={policy} />
                 {isLeave && <Badge size="sm">{policy.durationMonths} {policy.durationMonths === 1 ? 'month' : 'months'}</Badge>}
                 {policy.isDefault && <Badge variant="info" size="sm">Default</Badge>}
@@ -729,7 +729,7 @@ function PolicyCardHeader({ policy, icon, isLeave = false }) {
 
 function DetailLine({ label, children, icon: Icon, tone }) {
     return (
-        <div className="flex items-center justify-between gap-2 py-1.5 text-base leading-snug">
+        <div className="flex items-center justify-between gap-3 py-1.5 text-[13px] leading-snug">
             <dt className="flex min-w-0 items-center gap-2 text-slate-600">
                 {Icon && <span className={`grid size-6 shrink-0 place-items-center rounded-md ${tone}`}><Icon size={13} aria-hidden="true" /></span>}
                 <span className="min-w-0 break-words">{label}</span>
@@ -743,13 +743,13 @@ function DetailLine({ label, children, icon: Icon, tone }) {
 
 function PolicyDetails({ children }) {
     return (
-        <details className="group my-3 rounded-xl border border-slate-200 bg-slate-50">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 [&::-webkit-details-marker]:hidden">
+        <details className="group my-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 border-b border-slate-200 bg-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 [&::-webkit-details-marker]:hidden">
                 <span className="group-open:hidden">Show more</span>
                 <span className="hidden group-open:inline">Show less</span>
                 <ChevronDown size={15} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
             </summary>
-            <div className="space-y-2 border-t border-slate-200 p-3">{children}</div>
+            <div className="space-y-3 p-3">{children}</div>
         </details>
     );
 }
@@ -768,30 +768,30 @@ function LeavePolicyCard({ policy }) {
         const effectiveRate = quota?.deductExcess ? customRate : globalSalaryDeduction?.enabled ? globalRate : 0;
 
         return (
-            <div key={type} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5">
-                <dt className="flex min-w-0 items-center gap-2 text-sm font-medium text-slate-700">
+            <div key={type} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1.5 hover:bg-slate-100">
+                <dt className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-slate-700">
                     <span className={'grid size-6 shrink-0 place-items-center rounded-md ' + tone}>
                         {icon}
                     </span>
                     <span className="min-w-0 break-words">{label}</span>
                 </dt>
-                <dd className="whitespace-nowrap text-right text-sm font-bold tabular-nums text-slate-900">
+                <dd className="whitespace-nowrap text-right text-[13px] font-bold tabular-nums text-slate-900">
                     {(quota?.daysQty ?? 0) + ' ' + unit}
                 </dd>
                 {quota && (quota.needsDocument || quota.needsReason || effectiveRate > 0 || quota.carryForward || quota.deductExcess) && (
-                    <dd className="col-span-2 flex min-w-0 flex-wrap items-start justify-end gap-x-1.5 gap-y-1 text-right [&_span.rounded-full]:!text-xs">
+                    <dd className="col-span-2 flex min-w-0 flex-wrap items-start justify-end gap-x-1.5 gap-y-1 text-right [&_span.rounded-full]:!text-[11px]">
                         {quota?.needsDocument && <Badge size="sm" variant="warning"><abbr title="Document required" className="no-underline">Doc</abbr></Badge>}
                         {quota?.needsReason && <Badge size="sm" variant="info">Reason</Badge>}
                         {(effectiveRate > 0 || quota.deductExcess) && (
                             <span className="grid justify-items-end gap-0.5">
                                 {effectiveRate > 0 && <Badge size="sm" variant="danger">Deduct</Badge>}
-                                {quota.deductExcess && <span className="text-xs tabular-nums text-slate-600">Custom {money.format(customRate)}/day</span>}
+                                {quota.deductExcess && <span className="text-[11px] tabular-nums text-slate-600">Custom {money.format(customRate)}/day</span>}
                             </span>
                         )}
                         {quota.carryForward && (
                             <span className="grid justify-items-end gap-0.5">
                                 <Badge size="sm" variant="success">Carry Forward</Badge>
-                                <span className="text-xs tabular-nums text-slate-600">Cap {quota.carryForwardCap ?? 0} {unit}</span>
+                                <span className="text-[11px] tabular-nums text-slate-600">Cap {quota.carryForwardCap ?? 0} {unit}</span>
                             </span>
                         )}
                     </dd>
@@ -803,18 +803,18 @@ function LeavePolicyCard({ policy }) {
     return (
         <>
             <PolicyCardHeader policy={policy} icon={<Shield size={17} aria-hidden="true" />} isLeave />
-            <section className="mt-3 space-y-2" aria-labelledby={`${detailsId}-quotas`}>
-                <h4 id={`${detailsId}-quotas`} className="text-sm font-semibold text-slate-900">Leave Type Quotas</h4>
+            <section className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-white" aria-labelledby={`${detailsId}-quotas`}>
+                <h4 id={`${detailsId}-quotas`} className="border-b border-slate-200 bg-slate-200 px-3 py-2 text-[13px] font-semibold text-slate-900">Leave Type Quotas</h4>
                 <div role="group" aria-label="Scrollable leave quotas" tabIndex={0}
-                    className="max-h-[280px] overflow-y-auto overflow-x-hidden rounded-lg pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400
+                    className="max-h-[280px] overflow-y-auto overflow-x-hidden px-2 py-1 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400
                         motion-safe:scroll-smooth [scrollbar-width:thin] [scrollbar-color:#cbd5e1_transparent]">
                     <dl className="space-y-1.5">{quotaRows}</dl>
                 </div>
             </section>
-            <div className="my-3 rounded-xl border border-slate-200 bg-slate-50">
+            <div className="my-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
                 <button type="button" aria-expanded={detailsOpen} aria-controls={detailsId}
                     onClick={() => setDetailsOpen((open) => !open)}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                    className="flex w-full items-center justify-between gap-2 border-b border-slate-200 bg-slate-100 px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
                     {detailsOpen ? 'Show Less' : 'Show More'}
                     <ChevronDown size={15} aria-hidden="true"
                         className={`shrink-0 motion-safe:transition-transform ${detailsOpen ? 'rotate-180' : ''}`} />
@@ -822,41 +822,41 @@ function LeavePolicyCard({ policy }) {
                 <div id={detailsId} inert={!detailsOpen}
                     className={`grid motion-safe:transition-[grid-template-rows] motion-safe:duration-200 ${detailsOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
                     <div className="min-h-0 overflow-hidden">
-                        <div className="space-y-2 border-t border-slate-200 p-3">
+                        <div className="space-y-3 p-3">
                             <dl className="divide-y divide-slate-200/70">
                                 <DetailLine label="Effective From">{dateInputValue(policy.effectiveFrom)}</DetailLine>
                                 <DetailLine label="Effective To">{policy.effectiveTo ? dateInputValue(policy.effectiveTo) : 'No end date'}</DetailLine>
                                 {policy.notes && <DetailLine label="Notes">{policy.notes}</DetailLine>}
                             </dl>
-                            <section className="space-y-1.5 rounded-lg border border-orange-100 bg-orange-50 px-3 py-2">
-                                <h4 className="flex flex-wrap items-center justify-between gap-x-2 text-sm font-semibold text-orange-950">
+                            <section className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                                <h4 className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] font-semibold text-slate-800">
                                     Global salary deduction
                                     <span className="text-xs font-medium">{globalSalaryDeduction?.enabled ? 'Enabled' : 'Disabled'}</span>
                                 </h4>
                                 {globalSalaryDeduction?.enabled && (
-                                    <dl className="flex flex-wrap justify-between gap-x-2 text-xs text-orange-950">
+                                    <dl className="flex flex-wrap justify-between gap-x-2 text-xs text-slate-700">
                                         <dt>Rate per extra day</dt>
                                         <dd className="font-semibold tabular-nums">{money.format(globalRate)}/day</dd>
                                     </dl>
                                 )}
                             </section>
-                            <section className="space-y-1.5 rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2">
-                                <h4 className="flex flex-wrap items-center justify-between gap-x-2 text-sm font-semibold text-emerald-950">
+                            <section className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                                <h4 className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] font-semibold text-slate-800">
                                     Unused leave encashment
                                     <span className="text-xs font-medium">{encashment?.enabled ? 'Enabled' : 'Disabled'}</span>
                                 </h4>
                                 {encashment?.enabled && (
                                     <>
-                                        <dl className="flex flex-wrap justify-between gap-x-2 text-xs text-emerald-950">
+                                        <dl className="flex flex-wrap justify-between gap-x-2 text-xs text-slate-700">
                                             <dt>Allowance per unused day</dt>
                                             <dd className="font-semibold tabular-nums">{money.format(encashment.allowancePerUnusedDay ?? 0)}/day</dd>
                                         </dl>
                                         {eligibleTypes.length > 0 ? (
-                                            <div className="space-y-1 text-xs text-emerald-950">
+                                            <div className="space-y-1 text-xs text-slate-700">
                                                 <p className="font-medium">Eligible leave types</p>
                                                 <ul className="flex flex-wrap gap-1">
                                                     {eligibleTypes.map((label) => (
-                                                        <li key={label} className="rounded-md bg-white/75 px-1.5 py-0.5">{label}</li>
+                                                        <li key={label} className="rounded-md bg-white px-1.5 py-0.5">{label}</li>
                                                     ))}
                                                 </ul>
                                             </div>
@@ -889,14 +889,14 @@ function AttendancePolicyCard({ policy }) {
         ? `${workingHours.startTime || '—'} – ${workingHours.endTime || '—'}` : 'Not set';
     const sections = [
         {
-            title: 'Schedule totals', tone: 'border-blue-100 bg-blue-50/70 text-blue-800',
+            title: 'Schedule totals', tone: 'border-slate-200 bg-slate-100 text-slate-800',
             rows: [
                 ['Hours / day', withUnit(workingHours?.hoursPerDay, 'hrs')],
                 ['Days / week', withUnit(workingHours?.daysPerWeek ?? workingHours?.workDays?.length, 'days')],
             ],
         },
         {
-            title: 'Thresholds & short leave', tone: 'border-slate-200 bg-slate-50 text-slate-700',
+            title: 'Thresholds & short leave', tone: 'border-slate-200 bg-slate-100 text-slate-800',
             rows: [
                 ['Late grace', withUnit(rules?.lateGraceMinutes, 'min')],
                 ['Half-day threshold', withUnit(rules?.halfDayBelowHours, 'hrs')],
@@ -905,7 +905,7 @@ function AttendancePolicyCard({ policy }) {
             ],
         },
         {
-            title: 'Penalties', tone: 'border-amber-100 bg-amber-50/70 text-amber-900',
+            title: 'Penalties', tone: 'border-slate-200 bg-slate-100 text-slate-800',
             status: latePenalty?.enabled ? 'Enabled' : 'Disabled',
             rows: [
                 ['Late deduction', deduction(latePenalty?.lateDeductionPerDay)],
@@ -913,7 +913,7 @@ function AttendancePolicyCard({ policy }) {
             ],
         },
         {
-            title: 'Overtime', tone: 'border-emerald-100 bg-emerald-50/70 text-emerald-900',
+            title: 'Overtime', tone: 'border-slate-200 bg-slate-100 text-slate-800',
             status: overtime?.eligible ? 'Eligible' : 'Ineligible',
             rows: [['Overtime rate', overtime?.eligible ? (overtime?.rateMultiplier == null ? 'Rate not set' : `${overtime.rateMultiplier}× hourly rate`) : 'Disabled']],
         },
@@ -921,14 +921,14 @@ function AttendancePolicyCard({ policy }) {
     return (
         <>
             <PolicyCardHeader policy={policy} icon={<Clock3 size={17} aria-hidden="true" />} />
-            <dl className="mt-2 divide-y divide-blue-100 rounded-lg bg-blue-50/70 px-3">
+            <dl className="mt-3 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-slate-50 px-3">
                 <DetailLine label="Working hours">{timeRange}</DetailLine>
                 <DetailLine label="Workdays">{workDays || 'Not set'}</DetailLine>
             </dl>
             <PolicyDetails>
                 {sections.map(({ title, tone, status, rows }) => (
                     <section key={title} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                        <h4 className={`flex flex-wrap items-center justify-between gap-x-2 border-b px-3 py-1.5 text-sm font-semibold ${tone}`}>
+                        <h4 className={`flex flex-wrap items-center justify-between gap-x-2 border-b px-3 py-1.5 text-[13px] font-semibold ${tone}`}>
                             {title}
                             {status && <span className="font-medium">{status}</span>}
                         </h4>
@@ -951,37 +951,74 @@ function PolicyCard({
     policy, type, canHrApprove, canPayrollApprove, approvalBusy, onEdit, onDelete, onApproveHr, onApprovePayroll,
 }) {
     const pending = policy.status === 'pending_approval';
-    const hrAction = pending && canHrApprove && !policy.hrApprovedAt;
-    const payrollAction = pending && canPayrollApprove && !policy.payrollApprovedAt;
+    const hrApproved = Boolean(policy.hrApprovedAt);
+    const payrollApproved = Boolean(policy.payrollApprovedAt);
+    const hrAction = pending && canHrApprove && !hrApproved;
+    const payrollAction = pending && canPayrollApprove && !payrollApproved;
+    const approvalStyle = hrApproved && payrollApproved
+        ? {
+            label: 'Fully Approved',
+            section: 'border-emerald-200 border-l-emerald-500 bg-[#ECFDF5] text-emerald-950',
+            badge: 'border-emerald-200 text-emerald-800',
+        }
+        : hrApproved || payrollApproved
+            ? {
+                label: 'Partially Approved',
+                section: 'border-blue-200 border-l-blue-500 bg-[#EFF6FF] text-blue-950',
+                badge: 'border-blue-200 text-blue-800',
+            }
+            : {
+                label: 'Pending Approval',
+                section: 'border-amber-200 border-l-amber-500 bg-[#FFFBEB] text-amber-950',
+                badge: 'border-amber-200 text-amber-800',
+            };
     return (
-        <Card className="relative flex w-full min-w-0 flex-col !rounded-2xl !border-slate-200 p-4 [&_span.rounded-full]:text-sm
-            focus-within:z-10 focus-within:!border-indigo-300 focus-within:!shadow-xl focus-within:!shadow-slate-900/20
-            hover:z-20 hover:!border-indigo-300 hover:!shadow-xl hover:!shadow-slate-900/20
+        <Card className="relative flex w-full min-w-0 flex-col !rounded-xl !border-slate-300 border-t-4 !border-t-slate-800 !bg-white !shadow-md !shadow-slate-900/10 p-4
+            focus-within:z-10 focus-within:!border-indigo-300 focus-within:!border-t-slate-800 focus-within:!shadow-lg focus-within:!shadow-slate-900/10
+            hover:z-20 hover:!border-indigo-300 hover:!border-t-slate-800 hover:!shadow-lg hover:!shadow-slate-900/10
             motion-safe:transition-[transform,box-shadow,border-color] motion-safe:duration-200
             motion-safe:focus-within:-translate-y-1 motion-safe:hover:-translate-y-1">
             {type === 'leave' ? <LeavePolicyCard policy={policy} /> : <AttendancePolicyCard policy={policy} />}
             {(pending || policy.hrApprovedAt || policy.payrollApprovedAt) && (
-                <div className="mb-3 space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-2.5">
-                    <p className="text-base font-bold text-gray-800">Approval status</p>
+                <section className={`mb-3 space-y-3 rounded-xl border border-l-4 p-3 ${approvalStyle.section}`}
+                    aria-label="Approval status">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="text-[13px] font-bold">Approval Status</h4>
+                        <span className={`rounded-full border bg-white/80 !px-1.5 !py-0.5 !text-[10px] font-semibold ${approvalStyle.badge}`}>
+                            {approvalStyle.label}
+                        </span>
+                    </div>
                     <dl className="grid grid-cols-2 gap-2 text-sm">
-                        <div><dt className="text-gray-600">HR</dt>
-                            <dd className="font-medium text-gray-800">{policy.hrApprovedAt ? 'Approved' : 'Awaiting approval'}</dd></div>
-                        <div><dt className="text-gray-600">Payroll</dt>
-                            <dd className="font-medium text-gray-800">{policy.payrollApprovedAt ? 'Approved' : 'Awaiting approval'}</dd></div>
+                        <div>
+                            <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">HR</dt>
+                            <dd className="mt-1 flex flex-col items-start gap-2">
+                                <span className={`inline-flex items-center gap-1.5 text-[11px] leading-4 font-semibold ${hrApproved ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                    {hrApproved ? <Check size={12} aria-hidden="true" /> : <Clock3 size={12} aria-hidden="true" />}
+                                    {hrApproved ? 'Approved' : 'Awaiting approval'}
+                                </span>
+                                {hrAction && <Button size="sm" variant="outline" className="!h-7 !min-h-7 !px-2 !py-1 !text-xs" loading={approvalBusy} onClick={onApproveHr}>Approve as HR</Button>}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Payroll</dt>
+                            <dd className="mt-1 flex flex-col items-start gap-2">
+                                <span className={`inline-flex items-center gap-1.5 text-[11px] leading-4 font-semibold ${payrollApproved ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                    {payrollApproved ? <Check size={12} aria-hidden="true" /> : <Clock3 size={12} aria-hidden="true" />}
+                                    {payrollApproved ? 'Approved' : 'Awaiting approval'}
+                                </span>
+                                {payrollAction && <Button size="sm" variant="outline" className="!h-7 !min-h-7 !px-2 !py-1 !text-xs" loading={approvalBusy} onClick={onApprovePayroll}>Approve for payroll</Button>}
+                            </dd>
+                        </div>
                     </dl>
-                    {(hrAction || payrollAction) && <div className="flex flex-wrap gap-2">
-                        {hrAction && <Button size="sm" variant="outline" loading={approvalBusy} onClick={onApproveHr}>Approve as HR</Button>}
-                        {payrollAction && <Button size="sm" variant="outline" loading={approvalBusy} onClick={onApprovePayroll}>Approve for payroll</Button>}
-                    </div>}
-                </div>
+                </section>
             )}
-            <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2">
-                <Button size="sm" variant="outline" className="!text-base" aria-label={`Edit ${policy.name}`} onClick={onEdit}>
-                    <Pencil size={14} className="mr-1.5" aria-hidden="true" />Edit
+            <div className="mt-auto -mx-4 -mb-4 flex flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-slate-200 bg-slate-50 px-4 py-3">
+                <Button size="sm" variant="outline" className="!px-2 !py-1 !text-xs" aria-label={`Edit ${policy.name}`} onClick={onEdit}>
+                    <Pencil size={13} className="mr-1" aria-hidden="true" />Edit
                 </Button>
                 <Button size="sm" variant="ghost" aria-label={`Delete ${policy.name}`} onClick={onDelete}
-                    className="!text-base !text-red-700 hover:!bg-red-50 focus:!ring-red-400">
-                    <Trash2 size={14} className="mr-1.5" aria-hidden="true" />Delete
+                    className="!px-2 !py-1 !text-xs !text-red-700 hover:!bg-red-50 focus:!ring-red-400">
+                    <Trash2 size={13} className="mr-1" aria-hidden="true" />Delete
                 </Button>
             </div>
         </Card>
