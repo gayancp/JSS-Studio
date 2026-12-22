@@ -121,6 +121,7 @@ export const calculatePayslip = ({
             type: e.type || 'allowance',
             isTaxable: e.isTaxable !== false,
             isEpfable: e.isEpfable !== false, // allowances are usually EPF-able in SL
+            source: e.source,
         });
     });
 

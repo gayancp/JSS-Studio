@@ -107,6 +107,7 @@ const menuItems = [
             { label: 'Attendance Management', path: '/attendance' },
             { label: 'Leave Management', path: '/leaves' },
             { label: 'Payroll Management', path: '/payroll' },
+            { label: 'Performance Targets', path: '/performance-targets', roles: ['admin', 'manager', 'accountant'] },
             { label: 'Policy Management', path: '/policy-management' },
         ],
     },

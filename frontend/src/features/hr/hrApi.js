@@ -90,6 +90,9 @@ export const salaryStructuresApi = {
 
 export const payrollApi = {
     list: async (params = {}) => (await api.get('/payroll', { params })).data,
+    listPerformanceTargets: async (params = {}) => (await api.get('/payroll/performance-targets', { params })).data,
+    createPerformanceTarget: async (data) => (await api.post('/payroll/performance-targets', data)).data,
+    deletePerformanceTarget: async (id) => (await api.delete(`/payroll/performance-targets/${id}`)).data,
     getById: async (id) => (await api.get(`/payroll/${id}`)).data,
     getEmployeeSummary: async (employeeId, params = {}) => (
         await api.get(`/payroll/employee/${employeeId}/summary`, { params })

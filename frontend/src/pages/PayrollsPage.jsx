@@ -169,6 +169,7 @@ export default function PayrollsPage() {
     const periodColumns = [
         { key: 'period', label: 'Payroll period', render: periodLabel },
         { key: 'gross', label: 'Gross earnings', render: (item) => money(item.grossEarnings) },
+        { key: 'performanceBonus', label: 'Performance bonus', render: (item) => item.performanceBonus > 0 ? money(item.performanceBonus) : '—' },
         { key: 'employeeEpf', label: 'EPF · Employee', render: (item) => money(item.epfEmployeeContribution) },
         { key: 'employerEpf', label: 'EPF · Employer', render: (item) => money(item.epfEmployerContribution) },
         { key: 'etf', label: 'ETF · Employer', render: (item) => money(item.etfContribution) },
@@ -261,6 +262,7 @@ export default function PayrollsPage() {
                                 <MetricCard icon={<ShieldCheck size={19} />} label="ETF · Employer (3%)" value={money(totals.etfContribution)} note="Employer contribution" tone="violet" />
                                 <MetricCard icon={<ShieldCheck size={19} />} label="APIT withheld" value={money(totals.apitAmount)} note="Income tax from payroll" tone="rose" />
                                 <MetricCard icon={<Banknote size={19} />} label="Gross earnings" value={money(totals.grossEarnings)} note={`${periods.length} processed payroll period(s)`} tone="sky" />
+                                <MetricCard icon={<CircleDollarSign size={19} />} label="Performance bonuses" value={money(totals.performanceBonus)} note="Earned target bonuses" tone="emerald" />
                                 <MetricCard icon={<Banknote size={19} />} label="Net pay" value={money(totals.netPay)} note={`${periods.length} processed payroll period(s)`} tone="rose" />
                             </div>
 

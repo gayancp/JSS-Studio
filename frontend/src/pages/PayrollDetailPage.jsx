@@ -53,6 +53,16 @@ export default function PayrollDetailPage() {
             )
         },
         { key: 'basic', label: 'Basic', render: (r) => fmt(r.basicSalary) },
+        {
+            key: 'performanceBonus',
+            label: 'Performance bonus',
+            render: (r) => {
+                const amount = (r.earnings || [])
+                    .filter((earning) => earning.source === 'performance_target')
+                    .reduce((sum, earning) => sum + (earning.amount || 0), 0);
+                return amount > 0 ? <span className="font-medium text-emerald-700">{fmt(amount)}</span> : '—';
+            },
+        },
         { key: 'gross', label: 'Gross', render: (r) => fmt(r.grossEarnings) },
         { key: 'epf', label: 'EPF (8%)', render: (r) => <span className="text-red-600">-{fmt(r.epfEmployeeContribution)}</span> },
         { key: 'apit', label: 'APIT', render: (r) => r.apitAmount > 0 ? <span className="text-red-600">-{fmt(r.apitAmount)}</span> : '—' },

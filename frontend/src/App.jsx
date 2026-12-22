@@ -74,6 +74,7 @@ import LeaveRequestsPage from './pages/LeaveRequestsPage';
 import PolicyManagementPage from './pages/PolicyManagementPage';
 import HolidaysPage from './pages/HolidaysPage';
 import PayrollsPage from './pages/PayrollsPage';
+import PerformanceTargetsPage from './pages/PerformanceTargetsPage';
 import PayrollDetailPage from './pages/PayrollDetailPage';
 import PayslipDetailPage from './pages/PayslipDetailPage';
 
@@ -200,6 +201,11 @@ function App() {
         <Route path="/attendance-policies" element={<Navigate to="/policy-management?tab=attendance" replace />} />
         <Route path="/leave-policies" element={<Navigate to="/policy-management?tab=leave" replace />} />
         <Route path="/payroll" element={<PayrollsPage />} />
+        <Route path="/performance-targets" element={
+          <ProtectedRoute allowedRoles={['admin', 'manager', 'accountant']}>
+            <PerformanceTargetsPage />
+          </ProtectedRoute>
+        } />
         <Route path="/payroll/:id" element={<PayrollDetailPage />} />
         <Route path="/payroll/:payrollId/payslip/:employeeId" element={<PayslipDetailPage />} />
 

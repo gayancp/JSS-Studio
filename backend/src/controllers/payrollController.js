@@ -11,6 +11,7 @@ import SalesOrder from '../models/SalesOrder.js';
 import Expense from '../models/Expense.js';
 import AttendancePolicy from '../models/AttendancePolicy.js';
 import LeavePolicy from '../models/LeavePolicy.js';
+import PerformanceTarget from '../models/PerformanceTarget.js';
 import {
     calculateAttendancePolicyAmounts,
     calculateLeavePolicyAmounts,
@@ -36,6 +37,86 @@ const getEmployeeCommission = async (userId, year, month, rate = 0) => {
 
     const totalSales = orders.reduce((sum, order) => sum + (order.grandTotal || 0), 0);
     return +(totalSales * (rate / 100)).toFixed(2);
+};
+
+const getPerformanceBonuses = async (payrollEmployees, year, month) => {
+    const targets = await PerformanceTarget.find({ year, isActive: true });
+    const payableTargets = targets.filter((target) => (
+        target.periodType === 'monthly'
+        || (target.periodType === 'quarterly' && month % 3 === 0)
+        || (target.periodType === 'annually' && month === 12)
+    ));
+    const bonusesByEmployee = new Map();
+    const designationMembers = new Map();
+
+    for (const target of payableTargets) {
+        let periodStart;
+        let periodEnd;
+        if (target.periodType === 'monthly') {
+            periodStart = new Date(year, month - 1, 1);
+            periodEnd = new Date(year, month, 1);
+        } else if (target.periodType === 'quarterly') {
+            periodStart = new Date(year, month - 3, 1);
+            periodEnd = new Date(year, month, 1);
+        } else {
+            periodStart = new Date(year, 0, 1);
+            periodEnd = new Date(year + 1, 0, 1);
+        }
+
+        let assignedEmployees;
+        if (target.employeeId) {
+            const employee = await Employee.findById(target.employeeId).select('_id userId');
+            assignedEmployees = employee ? [employee] : [];
+        } else {
+            const designationId = target.designationId.toString();
+            if (!designationMembers.has(designationId)) {
+                designationMembers.set(designationId, await Employee.find({
+                    designationId: target.designationId,
+                    status: { $in: ['active', 'on_leave', 'probation'] },
+                }).select('_id userId'));
+            }
+            assignedEmployees = designationMembers.get(designationId);
+        }
+
+        const salesRepIds = assignedEmployees.map((employee) => employee.userId).filter(Boolean);
+        if (!salesRepIds.length) continue;
+
+        const orders = await SalesOrder.find({
+            salesRepId: { $in: salesRepIds },
+            status: { $in: ['invoiced', 'completed'] },
+            orderDate: { $gte: periodStart, $lt: periodEnd },
+        }).select('grandTotal items.orderedQuantity');
+        const achieved = orders.reduce((total, order) => (
+            total + (target.targetMetric === 'revenue'
+                ? (order.grandTotal || 0)
+                : order.items.reduce((units, item) => units + (item.orderedQuantity || 0), 0))
+        ), 0);
+        if (achieved < target.targetValue) continue;
+
+        for (const employee of payrollEmployees) {
+            const assigned = target.employeeId
+                ? employee._id.toString() === target.employeeId.toString()
+                : employee.designationId?.toString() === target.designationId.toString();
+            if (!assigned) continue;
+
+            const amount = target.bonusType === 'fixed'
+                ? target.bonusValue
+                : (employee.basicSalary || 0) * target.bonusValue / 100;
+            if (amount <= 0) continue;
+            const employeeKey = employee._id.toString();
+            const earnings = bonusesByEmployee.get(employeeKey) || [];
+            earnings.push({
+                name: `Performance bonus · ${target.periodType} ${target.targetMetric} target`,
+                amount: +amount.toFixed(2),
+                type: 'bonus',
+                isTaxable: true,
+                isEpfable: false,
+                source: 'performance_target',
+            });
+            bonusesByEmployee.set(employeeKey, earnings);
+        }
+    }
+    return bonusesByEmployee;
 };
 
 /**
@@ -182,6 +263,7 @@ const getPolicyAdjustments = async (employee, attendance, year, month) => {
 
 const calculateEmployeePayslip = ({
     employee, attendance, commission, policyAdjustments, workingDays, overtimeRatePerHour,
+    performanceBonuses = [],
 }) => {
     const earnings = [];
     if (employee.salaryStructureId?.components) {
@@ -204,6 +286,7 @@ const calculateEmployeePayslip = ({
     if (commission > 0) {
         earnings.push({ name: 'Sales Commission', amount: commission, type: 'bonus', isTaxable: true, isEpfable: false });
     }
+    earnings.push(...performanceBonuses);
 
     const deductions = [];
     const attendanceAmounts = policyAdjustments.attendanceAmounts;
@@ -292,6 +375,7 @@ export const processPayroll = asyncHandler(async (req, res) => {
     }
 
     const workingDays = await countWorkingDays(periodYear, periodMonth);
+    const performanceBonuses = await getPerformanceBonuses(employees, Number(periodYear), Number(periodMonth));
 
     const payslips = [];
 
@@ -305,6 +389,7 @@ export const processPayroll = asyncHandler(async (req, res) => {
         const policyAdjustments = await getPolicyAdjustments(emp, attendance, periodYear, periodMonth);
         const result = calculateEmployeePayslip({
             employee: emp, attendance, commission, policyAdjustments, workingDays, overtimeRatePerHour,
+            performanceBonuses: performanceBonuses.get(emp._id.toString()) || [],
         });
         const calc = result.calculation;
 
@@ -419,6 +504,9 @@ export const getEmployeePayrollSummary = asyncHandler(async (req, res) => {
             periodYear: payroll.periodYear,
             status: payroll.status,
             grossEarnings: payslip.grossEarnings || 0,
+            performanceBonus: (payslip.earnings || [])
+                .filter((earning) => earning.source === 'performance_target')
+                .reduce((sum, earning) => sum + (earning.amount || 0), 0),
             totalDeductions: payslip.totalDeductions || 0,
             epfEmployeeContribution: payslip.epfEmployeeContribution || 0,
             epfEmployerContribution: payslip.epfEmployerContribution || 0,
@@ -431,6 +519,7 @@ export const getEmployeePayrollSummary = asyncHandler(async (req, res) => {
 
     const totals = periods.reduce((result, period) => {
         result.grossEarnings += period.grossEarnings;
+        result.performanceBonus += period.performanceBonus;
         result.totalDeductions += period.totalDeductions;
         result.epfEmployeeContribution += period.epfEmployeeContribution;
         result.epfEmployerContribution += period.epfEmployerContribution;
@@ -441,6 +530,7 @@ export const getEmployeePayrollSummary = asyncHandler(async (req, res) => {
         return result;
     }, {
         grossEarnings: 0,
+        performanceBonus: 0,
         totalDeductions: 0,
         epfEmployeeContribution: 0,
         epfEmployerContribution: 0,
@@ -573,9 +663,11 @@ export const previewPayslip = asyncHandler(async (req, res) => {
         getEmployeeMonthAttendance(emp._id, periodYear, periodMonth),
         getEmployeeCommission(emp.userId, periodYear, periodMonth, emp.commissionRate || 0),
     ]);
+    const performanceBonuses = await getPerformanceBonuses([emp], Number(periodYear), Number(periodMonth));
     const policyAdjustments = await getPolicyAdjustments(emp, attendance, periodYear, periodMonth);
     const result = calculateEmployeePayslip({
         employee: emp, attendance, commission, policyAdjustments, workingDays, overtimeRatePerHour,
+        performanceBonuses: performanceBonuses.get(emp._id.toString()) || [],
     });
 
     res.json({

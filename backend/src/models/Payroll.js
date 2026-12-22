@@ -20,6 +20,7 @@ const payslipSchema = new mongoose.Schema({
         name: String,
         amount: Number,
         type: { type: String }, // 'fixed', 'overtime', 'commission', 'bonus'
+        source: String,
     }],
     grossEarnings: { type: Number, default: 0 },
 

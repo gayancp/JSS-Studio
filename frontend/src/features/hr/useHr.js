@@ -156,6 +156,32 @@ export const useDeleteSalaryStructure = () => { const qc = useQueryClient(); ret
 
 // Payroll
 export const usePayrolls = (filters = {}) => useQuery({ queryKey: ['payrolls', filters], queryFn: () => payrollApi.list(filters) });
+export const usePerformanceTargets = (filters = {}) => useQuery({
+    queryKey: ['performanceTargets', filters],
+    queryFn: () => payrollApi.listPerformanceTargets(filters),
+});
+export const useCreatePerformanceTarget = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: payrollApi.createPerformanceTarget,
+        onSuccess: () => {
+            qc.invalidateQueries({ queryKey: ['performanceTargets'] });
+            toast.success('Performance target created');
+        },
+        onError: onErr,
+    });
+};
+export const useDeletePerformanceTarget = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: payrollApi.deletePerformanceTarget,
+        onSuccess: () => {
+            qc.invalidateQueries({ queryKey: ['performanceTargets'] });
+            toast.success('Performance target removed');
+        },
+        onError: onErr,
+    });
+};
 export const usePayroll = (id) => useQuery({ queryKey: ['payroll', id], queryFn: () => payrollApi.getById(id), enabled: !!id });
 export const useProcessPayroll = () => { const qc = useQueryClient(); return useMutation({ mutationFn: payrollApi.process, onSuccess: () => { invalidate(qc, ['payrolls', 'employeePayrollSummary'])(); toast.success('Payroll processed'); }, onError: onErr }); };
 export const useEmployeePayrollSummary = (employeeId, year) => useQuery({

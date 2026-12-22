@@ -4,12 +4,19 @@ import {
     approvePayroll, markPayrollPaid,
     getEmployeePayslip, getEmployeePayrollSummary, previewPayslip,
 } from '../controllers/payrollController.js';
+import {
+    createPerformanceTarget, deletePerformanceTarget, getPerformanceTargets,
+} from '../controllers/performanceTargetController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 router.use(protect);
 const hrOnly = authorize('admin', 'manager', 'accountant');
 
+router.route('/performance-targets')
+    .get(hrOnly, getPerformanceTargets)
+    .post(hrOnly, createPerformanceTarget);
+router.delete('/performance-targets/:id', hrOnly, deletePerformanceTarget);
 router.post('/process', hrOnly, processPayroll);
 router.post('/preview', hrOnly, previewPayslip);
 router.get('/', hrOnly, getPayrolls);
