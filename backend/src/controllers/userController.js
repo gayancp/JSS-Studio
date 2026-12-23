@@ -33,14 +33,65 @@ export const getUserById = asyncHandler(async (req, res) => {
 });
 
 export const updateUser = asyncHandler(async (req, res) => {
-    const { firstName, lastName, phone, role, isActive } = req.body;
+    const {
+        firstName, lastName, phone, role, additionalRoles,
+        accessMode, allowedModules, isActive, nic, address,
+    } = req.body;
+
+    const updateFields = {};
+    if (firstName !== undefined) updateFields.firstName = firstName;
+    if (lastName !== undefined) updateFields.lastName = lastName;
+    if (phone !== undefined) updateFields.phone = phone;
+    if (role !== undefined) updateFields.role = role;
+    if (Array.isArray(additionalRoles)) {
+        updateFields.additionalRoles = [...new Set(additionalRoles.filter((r) => r && r !== (role || '')))];
+    }
+    if (accessMode !== undefined && ['role', 'custom'].includes(accessMode)) {
+        updateFields.accessMode = accessMode;
+    }
+    if (Array.isArray(allowedModules)) {
+        updateFields.allowedModules = [...new Set(allowedModules.filter(Boolean))];
+    }
+    if (isActive !== undefined) updateFields.isActive = isActive;
+    if (nic !== undefined) updateFields.nic = nic;
+    if (address !== undefined) updateFields.address = address;
+
     const user = await User.findByIdAndUpdate(
         req.params.id,
-        { firstName, lastName, phone, role, isActive },
+        updateFields,
         { new: true, runValidators: true }
     );
     if (!user) { res.status(404); throw new Error('User not found'); }
     res.json({ success: true, data: user });
+});
+
+export const updateUserAccess = asyncHandler(async (req, res) => {
+    const { role, additionalRoles, accessMode, allowedModules } = req.body;
+    const existing = await User.findById(req.params.id);
+    if (!existing) { res.status(404); throw new Error('User not found'); }
+
+    const nextRole = role || existing.role;
+    const nextAdditionalRoles = Array.isArray(additionalRoles)
+        ? [...new Set(additionalRoles.filter((r) => r && r !== nextRole))]
+        : (existing.additionalRoles || []);
+    const nextAccessMode = ['role', 'custom'].includes(accessMode)
+        ? accessMode
+        : (existing.accessMode || 'role');
+    const nextAllowedModules = Array.isArray(allowedModules)
+        ? [...new Set(allowedModules.filter(Boolean))]
+        : (existing.allowedModules || []);
+
+    existing.role = nextRole;
+    existing.additionalRoles = nextAdditionalRoles;
+    existing.accessMode = nextAccessMode;
+    existing.allowedModules = nextAllowedModules;
+    await existing.save();
+
+    res.json({
+        success: true,
+        message: 'Access permissions updated successfully',
+        data: existing,
+    });
 });
 
 export const deleteUser = asyncHandler(async (req, res) => {

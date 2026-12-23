@@ -7,8 +7,16 @@ export const getProfitAndLoss = asyncHandler(async (req, res) => {
     const { startDate, endDate } = req.query;
     
     const dateFilter = {};
-    if (startDate && startDate !== 'undefined') dateFilter.$gte = new Date(startDate);
-    if (endDate && endDate !== 'undefined') dateFilter.$lte = new Date(endDate);
+    if (startDate && startDate !== 'undefined') {
+        const s = new Date(startDate);
+        s.setHours(0, 0, 0, 0);
+        dateFilter.$gte = s;
+    }
+    if (endDate && endDate !== 'undefined') {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        dateFilter.$lte = e;
+    }
 
     const invoiceFilter = { status: { $nin: ['draft', 'void', 'cancelled'] }, deletedAt: null };
     if (Object.keys(dateFilter).length > 0) {

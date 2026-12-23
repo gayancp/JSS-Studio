@@ -7,7 +7,7 @@ import CategoriesPage from './pages/CategoriesPage';
 import BrandsPage from './pages/BrandsPage';
 import CustomersPage from './pages/CustomersPage';
 import CustomerGroupsPage from './pages/CustomerGroupsPage';
-import SalesOrdersPage from './pages/SalesOrdersPage';
+import InvoiceOrdersPage from './pages/InvoiceOrdersPage';
 import SalesOrderFormPage from './pages/SalesOrderFormPage';
 import SalesOrderDetailPage from './pages/SalesOrderDetailPage';
 import NotFoundPage from './pages/NotFoundPage';
@@ -30,7 +30,6 @@ import PurchaseOrdersPage from './pages/PurchaseOrdersPage';
 import PurchaseOrderFormPage from './pages/PurchaseOrderFormPage';
 import PurchaseOrderDetailPage from './pages/PurchaseOrderDetailPage';
 import GrnsPage from './pages/GrnsPage';
-import InvoicesPage from './pages/InvoicesPage';
 import InvoiceFromSalesOrderPage from './pages/InvoiceFromSalesOrderPage';
 import InvoiceFormPage from './pages/InvoiceFormPage';
 import InvoiceDetailPage from './pages/InvoiceDetailPage';
@@ -134,7 +133,8 @@ function App() {
         <Route path="/brands" element={<BrandsPage />} />
         <Route path="/customers" element={<CustomersPage />} />
         <Route path="/customer-groups" element={<CustomerGroupsPage />} />
-        <Route path="/sales-orders" element={<SalesOrdersPage />} />
+        <Route path="/invoice-orders" element={<InvoiceOrdersPage />} />
+        <Route path="/sales-orders" element={<Navigate to="/invoice-orders" replace />} />
         <Route path="/sales-orders/new" element={<SalesOrderFormPage />} />
         <Route path="/sales-orders/:id" element={<SalesOrderDetailPage />} />
         <Route path="/warehouses" element={<WarehousesPage />} />
@@ -149,7 +149,7 @@ function App() {
         <Route path="/purchase-orders" element={<PurchaseOrdersPage />} />
         <Route path="/purchase-orders/new" element={<PurchaseOrderFormPage />} />
         <Route path="/purchase-orders/:id" element={<PurchaseOrderDetailPage />} />
-        <Route path="/invoices" element={<InvoicesPage />} />
+        <Route path="/invoices" element={<Navigate to="/invoice-orders" replace />} />
         <Route path="/invoices/new" element={<InvoiceFormPage />} />
         <Route path="/invoices/from-sales-order" element={<InvoiceFromSalesOrderPage />} />
         <Route path="/invoices/:id" element={<InvoiceDetailPage />} />

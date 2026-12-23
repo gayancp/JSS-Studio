@@ -6,6 +6,7 @@ const usersApi = {
     list: async (params = {}) => (await api.get('/users', { params })).data,
     getById: async (id) => (await api.get(`/users/${id}`)).data,
     update: async (id, data) => (await api.put(`/users/${id}`, data)).data,
+    updateAccess: async (id, data) => (await api.patch(`/users/${id}/access`, data)).data,
     delete: async (id) => (await api.delete(`/users/${id}`)).data,
     register: async (data) => (await api.post('/auth/register', data)).data,
 };
@@ -43,6 +44,19 @@ export const useUpdateUser = () => {
             toast.success('User updated');
         },
         onError: (err) => toast.error(err.response?.data?.message || 'Failed to update'),
+    });
+};
+
+export const useUpdateUserAccess = () => {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, data }) => usersApi.updateAccess(id, data),
+        onSuccess: () => {
+            qc.invalidateQueries({ queryKey: ['users'] });
+            qc.invalidateQueries({ queryKey: ['employees'] });
+            toast.success('Access permissions saved');
+        },
+        onError: (err) => toast.error(err.response?.data?.message || 'Failed to save access permissions'),
     });
 };
 

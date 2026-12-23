@@ -1,27 +1,34 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
+import { canAccessPath } from '../features/users/accessConfig';
 
 export default function ProtectedRoute({ children, allowedRoles }) {
     const { isAuthenticated, user } = useAuthStore();
     const location = useLocation();
 
     if (!isAuthenticated) {
-        // Save attempted location so we can redirect back after login
         return <Navigate to="/login" state={{ from: location }} replace />;
     }
 
-    // Wait for user object to be available (zustand hydration)
     if (!user) {
         return null;
     }
 
-    // Role-based guard (optional)
-    if (allowedRoles && !allowedRoles.includes(user?.role)) {
-        console.warn('Access Denied: User role not authorized', {
-            userRole: user?.role,
-            allowedRoles,
-            path: location.pathname
-        });
+    // Check role-based / combined-role / custom-access permission for the current path
+    if (user.accessMode === 'custom') {
+        if (!canAccessPath(user, location.pathname)) {
+            return <Navigate to="/unauthorized" replace />;
+        }
+        return children;
+    }
+
+    const userRoles = [user.role, ...(Array.isArray(user.additionalRoles) ? user.additionalRoles : [])].filter(Boolean);
+
+    if (allowedRoles && !userRoles.some((r) => allowedRoles.includes(r))) {
+        return <Navigate to="/unauthorized" replace />;
+    }
+
+    if (!canAccessPath(user, location.pathname)) {
         return <Navigate to="/unauthorized" replace />;
     }
 

@@ -3,6 +3,7 @@ import SalesOrder from '../models/SalesOrder.js';
 import Customer from '../models/Customer.js';
 import Product from '../models/Product.js';
 import Warehouse from '../models/Warehouse.js';
+import Invoice from '../models/Invoice.js';
 import {
     decreaseStock, increaseStock,
 } from '../services/stockService.js';
@@ -16,6 +17,7 @@ import { runTransaction } from '../utils/runTransaction.js';
 export const createSalesOrder = asyncHandler(async (req, res) => {
     const {
         customerId, items, shippingAddressLabel, creditOverride, creditOverrideReason,
+        smsPhone, billDeliveryOption,
         ...rest
     } = req.body;
 
@@ -206,61 +208,92 @@ export const createSalesOrder = asyncHandler(async (req, res) => {
 
                 const payMethod = order.paymentMethod || 'cash';
 
-                // Update BankAccount balance (for card, bank_transfer, cash)
-                let receivingAccountId = order.bankAccountId;
-                if (!receivingAccountId) {
-                    const defaultAcc = await BankAccount.findOne({ category: 'received', isActive: true }).session(session);
-                    if (defaultAcc) receivingAccountId = defaultAcc._id;
-                }
+                // Update customer's last branch & last visit date
+                await Customer.findByIdAndUpdate(
+                    order.customerId,
+                    {
+                        $set: {
+                            warehouseId: order.sourceWarehouseId,
+                            'analytics.lastOrderDate': new Date(),
+                        },
+                        $inc: {
+                            'analytics.totalOrders': 1,
+                            'analytics.totalOrderValue': invoice.grandTotal,
+                        },
+                    },
+                    { session }
+                );
 
-                if (receivingAccountId) {
-                    const accDoc = await BankAccount.findById(receivingAccountId).session(session);
-                    if (accDoc) {
-                        accDoc.currentBalance = +(accDoc.currentBalance + invoice.grandTotal).toFixed(2);
-                        await accDoc.save({ session });
+                if (payMethod === 'credit') {
+                    // Credit sale: invoice remains unpaid and adds to customer outstanding balance
+                    invoice.amountPaid = 0;
+                    invoice.balanceDue = invoice.grandTotal;
+                    invoice.paymentStatus = 'unpaid';
+                    invoice.paymentMethod = 'credit';
+                    await invoice.save({ session });
+                    await updateCustomerBalance(order.customerId, session);
+                } else {
+                    // Only card, bank_transfer, and cheque are linked to a bank account (never cash or credit)
+                    const isBankLinkedMethod = ['card', 'bank_transfer', 'cheque'].includes(payMethod);
+                    let receivingAccountId;
+
+                    if (isBankLinkedMethod) {
+                        receivingAccountId = order.bankAccountId || undefined;
+                        if (!receivingAccountId) {
+                            const defaultAcc = await BankAccount.findOne({ category: 'received', isActive: true }).session(session);
+                            if (defaultAcc) receivingAccountId = defaultAcc._id;
+                        }
+
+                        if (receivingAccountId) {
+                            const accDoc = await BankAccount.findById(receivingAccountId).session(session);
+                            if (accDoc) {
+                                accDoc.currentBalance = +(accDoc.currentBalance + invoice.grandTotal).toFixed(2);
+                                await accDoc.save({ session });
+                            }
+                        }
                     }
-                }
-                
-                const payment = new Payment({
-                    direction: 'received',
-                    customerId: order.customerId,
-                    partyName: order.customerSnapshot.name,
-                    amount: invoice.grandTotal,
-                    method: payMethod,
-                    bankAccountId: receivingAccountId,
-                    transactionReference: order.transactionReference,
-                    bankName: order.bankName,
-                    chequeNumber: order.chequeNumber,
-                    chequeDate: order.chequeDate,
-                    allocations: [{
-                        documentType: 'invoice',
-                        documentId: invoice._id,
-                        documentNumber: invoice.invoiceNumber,
-                        amount: invoice.grandTotal
-                    }],
-                    status: 'cleared',
-                    receivedBy: req.user._id,
-                    createdBy: req.user._id
-                });
-                await payment.save({ session });
-                
-                // Update Invoice payment status & method details
-                invoice.amountPaid = invoice.grandTotal;
-                invoice.balanceDue = 0;
-                invoice.paymentStatus = 'paid';
-                invoice.fullyPaidAt = new Date();
-                invoice.paymentMethod = payMethod;
-                invoice.transactionReference = order.transactionReference;
-                invoice.bankName = order.bankName;
-                invoice.chequeNumber = order.chequeNumber;
-                invoice.chequeDate = order.chequeDate;
-                invoice.bankAccountId = receivingAccountId;
-                invoice.cashReceived = payMethod === 'cash' ? (order.cashReceived || invoice.grandTotal) : invoice.grandTotal;
-                invoice.changeReturned = payMethod === 'cash' ? (order.changeReturned || 0) : 0;
-                await invoice.save({ session });
 
-                // Recalculate customer credit balance to reflect payment
-                await updateCustomerBalance(order.customerId, session);
+                    const payment = new Payment({
+                        direction: 'received',
+                        customerId: order.customerId,
+                        partyName: order.customerSnapshot.name,
+                        amount: invoice.grandTotal,
+                        method: payMethod,
+                        bankAccountId: isBankLinkedMethod ? receivingAccountId : undefined,
+                        transactionReference: order.transactionReference,
+                        bankName: order.bankName,
+                        chequeNumber: order.chequeNumber,
+                        chequeDate: order.chequeDate,
+                        allocations: [{
+                            documentType: 'invoice',
+                            documentId: invoice._id,
+                            documentNumber: invoice.invoiceNumber,
+                            amount: invoice.grandTotal
+                        }],
+                        status: 'cleared',
+                        receivedBy: req.user._id,
+                        createdBy: req.user._id
+                    });
+                    await payment.save({ session });
+
+                    // Update Invoice payment status & method details
+                    invoice.amountPaid = invoice.grandTotal;
+                    invoice.balanceDue = 0;
+                    invoice.paymentStatus = 'paid';
+                    invoice.fullyPaidAt = new Date();
+                    invoice.paymentMethod = payMethod;
+                    invoice.transactionReference = order.transactionReference;
+                    invoice.bankName = order.bankName;
+                    invoice.chequeNumber = order.chequeNumber;
+                    invoice.chequeDate = order.chequeDate;
+                    invoice.bankAccountId = isBankLinkedMethod ? receivingAccountId : undefined;
+                    invoice.cashReceived = payMethod === 'cash' ? (order.cashReceived || invoice.grandTotal) : invoice.grandTotal;
+                    invoice.changeReturned = payMethod === 'cash' ? (order.changeReturned || 0) : 0;
+                    await invoice.save({ session });
+
+                    // Recalculate customer credit balance to reflect payment
+                    await updateCustomerBalance(order.customerId, session);
+                }
                 
                 // Update PosSession totals
                 const activeSession = await PosSession.findOne({ userId: req.user._id, status: 'open' }).session(session);
@@ -309,10 +342,17 @@ export const getSalesOrders = asyncHandler(async (req, res) => {
     const filter = {};
 
     if (search) {
+        const matchingInvoices = await Invoice.find({
+            deletedAt: null,
+            invoiceNumber: { $regex: search, $options: 'i' },
+        }).select('salesOrderIds').lean();
+        const invoiceOrderIds = matchingInvoices.flatMap((inv) => inv.salesOrderIds || []);
+
         filter.$or = [
             { orderNumber: { $regex: search, $options: 'i' } },
             { 'customerSnapshot.name': { $regex: search, $options: 'i' } },
             { 'customerSnapshot.code': { $regex: search, $options: 'i' } },
+            ...(invoiceOrderIds.length > 0 ? [{ _id: { $in: invoiceOrderIds } }] : []),
         ];
     }
     if (customerId) filter.customerId = customerId;
@@ -335,21 +375,50 @@ export const getSalesOrders = asyncHandler(async (req, res) => {
 
     const [orders, total] = await Promise.all([
         SalesOrder.find(filter)
-            .populate('customerId', 'displayName customerCode customerGroupId')
+            .populate('customerId', 'displayName customerCode primaryContact customerGroupId')
             .populate('salesRepId', 'firstName lastName')
+            .populate('sourceWarehouseId', 'name warehouseCode')
             .sort(sortObj)
             .skip(skip)
-            .limit(Number(limit)),
+            .limit(Number(limit))
+            .lean(),
         SalesOrder.countDocuments(filter),
     ]);
 
+    // Attach linked Invoice # and summary to each Sales Order
+    const orderIds = orders.map((o) => o._id);
+    const linkedInvoices = orderIds.length > 0
+        ? await Invoice.find({ deletedAt: null, salesOrderIds: { $in: orderIds } })
+            .select('_id invoiceNumber invoiceDate paymentStatus paymentMethod grandTotal amountPaid balanceDue salesOrderIds')
+            .lean()
+        : [];
+
+    const invoiceByOrderId = new Map();
+    linkedInvoices.forEach((inv) => {
+        (inv.salesOrderIds || []).forEach((oid) => {
+            if (!invoiceByOrderId.has(String(oid))) {
+                invoiceByOrderId.set(String(oid), inv);
+            }
+        });
+    });
+
+    const enrichedOrders = orders.map((o) => {
+        const inv = invoiceByOrderId.get(String(o._id)) || null;
+        return {
+            ...o,
+            invoiceNumber: inv?.invoiceNumber || null,
+            invoiceId: inv?._id || o.invoiceId || null,
+            invoice: inv,
+        };
+    });
+
     res.json({
         success: true,
-        count: orders.length,
+        count: enrichedOrders.length,
         total,
         page: Number(page),
         totalPages: Math.ceil(total / Number(limit)),
-        data: orders,
+        data: enrichedOrders,
     });
 });
 
@@ -358,8 +427,9 @@ export const getSalesOrders = asyncHandler(async (req, res) => {
  */
 export const getSalesOrderById = asyncHandler(async (req, res) => {
     const order = await SalesOrder.findById(req.params.id)
-        .populate('customerId', 'displayName customerCode taxRegistrationNumber primaryContact')
+        .populate('customerId', 'displayName customerCode taxRegistrationNumber primaryContact creditStatus')
         .populate('salesRepId', 'firstName lastName email phone')
+        .populate('sourceWarehouseId', 'name warehouseCode type')
         .populate('items.productId', 'name productCode sku basePrice')
         .populate('createdBy', 'firstName lastName')
         .populate('approvedBy', 'firstName lastName')
@@ -375,7 +445,16 @@ export const getSalesOrderById = asyncHandler(async (req, res) => {
         res.status(403); throw new Error('Not authorized to view this order');
     }
 
-    res.json({ success: true, data: order });
+    const linkedInvoice = await Invoice.findOne({ deletedAt: null, salesOrderIds: order._id })
+        .populate('bankAccountId', 'accountName bankName accountNumber')
+        .lean();
+
+    const orderObj = order.toObject();
+    orderObj.invoiceNumber = linkedInvoice?.invoiceNumber || null;
+    orderObj.invoiceId = linkedInvoice?._id || orderObj.invoiceId || null;
+    orderObj.invoice = linkedInvoice || null;
+
+    res.json({ success: true, data: orderObj });
 });
 
 /**

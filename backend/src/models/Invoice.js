@@ -59,6 +59,11 @@ const invoiceSchema = new mongoose.Schema({
     shippingAddress: addressSnapshotSchema,
 
     // Source
+    source: {
+        type: String,
+        enum: ['pos', 'manual', 'sales_order'],
+        default: 'manual',
+    },
     salesOrderIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'SalesOrder' }],
     salesOrderNumbers: [String], // denormalized for display
 
@@ -142,7 +147,7 @@ const invoiceSchema = new mongoose.Schema({
 
     paymentMethod: {
         type: String,
-        enum: ['cash', 'card', 'bank_transfer', 'cheque', 'other'],
+        enum: ['cash', 'card', 'bank_transfer', 'cheque', 'credit', 'other'],
         default: 'cash',
     },
     transactionReference: { type: String, trim: true },

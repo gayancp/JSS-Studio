@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useCompanySettings } from '../../features/settings/useSettings';
+import { canAccessPath } from '../../features/users/accessConfig';
 import defaultLogo from '../../images/logo.jpg';
 import {
     LayoutDashboard, BarChart3, Package, ShoppingCart, Users, Settings,
@@ -37,9 +38,8 @@ const menuItems = [
         children: [
             { label: 'POS Terminal', path: '/pos' },
             { label: 'POS Registers', path: '/pos-sessions' },
-            { label: 'Sales Orders', path: '/sales-orders' },
+            { label: 'Invoice Orders', path: '/invoice-orders' },
             { label: 'Wholesale Prices', path: '/wholesale-prices' },
-            { label: 'Invoices', path: '/invoices' },
             { label: 'Payments Received', path: '/payments' },
             { label: 'Customer Returns', path: '/returns' },
             { label: 'Repairs Workshop', path: '/repairs' },
@@ -124,7 +124,7 @@ const menuItems = [
     },
 ];
 
-export default function Sidebar({ userRole, isOpen, onClose }) {
+export default function Sidebar({ user, userRole, isOpen, onClose }) {
     const { data: settingsRes } = useCompanySettings();
     const companySettings = settingsRes?.data || {};
     const companyName = companySettings.companyName || 'JSS Studio';
@@ -157,19 +157,19 @@ export default function Sidebar({ userRole, isOpen, onClose }) {
         setExpandedItems(prev => ({ ...prev, ...initialExpanded }));
     }, [location.pathname]);
 
+    const effectiveUser = user || (userRole ? { role: userRole } : null);
+
     const visibleItems = menuItems
-        .filter(item => !item.adminOnly || userRole === 'admin')
-        .map(item => {
+        .map((item) => {
             if (item.children) {
                 return {
                     ...item,
-                    children: item.children.filter(child => (!child.adminOnly || userRole === 'admin')
-                        && (!child.roles || child.roles.includes(userRole)))
+                    children: item.children.filter((child) => canAccessPath(effectiveUser, child.path)),
                 };
             }
-            return item;
+            return canAccessPath(effectiveUser, item.path) ? item : null;
         })
-        .filter(item => !item.children || item.children.length > 0);
+        .filter((item) => item && (!item.children || item.children.length > 0));
 
     const [isNewMenuOpen, setIsNewMenuOpen] = useState(false);
     const newMenuRef = useRef(null);
@@ -186,11 +186,11 @@ export default function Sidebar({ userRole, isOpen, onClose }) {
     }, []);
 
     const newActions = [
+        { label: 'POS Terminal', path: '/pos', icon: ShoppingCart },
         { label: 'New Invoice', path: '/invoices/new', icon: Receipt },
         { label: 'New Sales Order', path: '/sales-orders/new', icon: ShoppingCart },
         { label: 'New GRN', path: '/grns', icon: PackageCheck },
-        { label: 'New Customer', path: '/customers', icon: UsersIcon },
-    ];
+    ].filter((action) => canAccessPath(effectiveUser, action.path));
 
     return (
         <>
@@ -353,8 +353,13 @@ export default function Sidebar({ userRole, isOpen, onClose }) {
                                 {userRole?.[0]?.toUpperCase() || 'U'}
                             </div>
                             <div className="flex-1 min-w-0">
-                                <p className="text-sm font-semibold text-gray-900 truncate capitalize">{userRole}</p>
-                                <p className="text-[11px] text-gray-500 truncate">Main Branch</p>
+                                <p className="text-sm font-semibold text-gray-900 truncate capitalize">
+                                    {(userRole || 'user').replace(/_/g, ' ')}
+                                    {(user?.additionalRoles?.length || 0) > 0 && ` +${user.additionalRoles.length}`}
+                                </p>
+                                <p className="text-[11px] text-gray-500 truncate">
+                                    {user?.accessMode === 'custom' ? 'Custom Access' : 'Role-Based Access'}
+                                </p>
                             </div>
                         </div>
                     </div>

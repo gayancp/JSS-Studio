@@ -42,9 +42,9 @@ export default function SalesByCustomerReportPage() {
 
     const exportCsv = () => {
         const rows = [
-            ['Rank', 'Customer Code', 'Customer Name', 'Orders', 'Total Ordered', 'Avg Order', 'Invoiced', 'Paid', 'Outstanding'],
+            ['Rank', 'Customer', 'Orders', 'Total Ordered', 'Avg Order', 'Invoiced', 'Paid', 'Outstanding'],
             ...customers.map((c, idx) => [
-                idx + 1, c.customerCode, c.customerName, c.orderCount,
+                idx + 1, c.customerName, c.orderCount,
                 c.totalOrdered, c.avgOrderValue, c.invoiced, c.paid, c.outstanding,
             ]),
         ];
@@ -59,7 +59,6 @@ export default function SalesByCustomerReportPage() {
 
     const columns = [
         { key: 'rank', label: '#', width: '40px', render: (_r, idx) => idx + 1 },
-        { key: 'customerCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.customerCode}</span> },
         { key: 'customerName', label: 'Customer', render: (r) => <span className="font-medium">{r.customerName}</span> },
         { key: 'orderCount', label: 'Orders' },
         { key: 'totalOrdered', label: 'Total Ordered', render: (r) => fmt(r.totalOrdered) },

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Eye, Users, Mail, Phone } from 'lucide-react';
+import { Plus, Search, Eye, Users, Mail, Phone, Sliders } from 'lucide-react';
 
 import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
@@ -11,6 +11,8 @@ import Badge from '../components/ui/Badge';
 import Pagination from '../components/ui/Pagination';
 import EmptyState from '../components/ui/EmptyState';
 import { useEmployees, useDepartments } from '../features/hr/useHr';
+import { getRoleConfig } from '../features/users/roleConfig';
+import { useAuthStore } from '../store/authStore';
 
 const statusVariant = {
     active: 'success', on_leave: 'warning', probation: 'info',
@@ -19,6 +21,8 @@ const statusVariant = {
 
 export default function EmployeesPage() {
     const navigate = useNavigate();
+    const { user: currentUser } = useAuthStore();
+    const isAdmin = currentUser?.role === 'admin';
     const [filters, setFilters] = useState({ search: '', departmentId: '', status: 'active', page: 1, limit: 20 });
 
     const { data, isLoading } = useEmployees(filters);
@@ -46,20 +50,80 @@ export default function EmployeesPage() {
         { key: 'designation', label: 'Designation', render: (r) => r.designationId?.name || '—' },
         { key: 'employmentType', label: 'Type', render: (r) => <Badge>{r.employmentType?.replace(/_/g, ' ')}</Badge> },
         { key: 'dateOfJoining', label: 'Joined', render: (r) => r.dateOfJoining ? new Date(r.dateOfJoining).toLocaleDateString('en-LK') : '—' },
+        {
+            key: 'systemAccess', label: 'System Access',
+            render: (r) => {
+                const u = r.userId;
+                if (!u || typeof u !== 'object') {
+                    return <span className="text-xs text-gray-400">No login linked</span>;
+                }
+                const cfg = getRoleConfig(u.role);
+                const extras = Array.isArray(u.additionalRoles) ? u.additionalRoles : [];
+                return (
+                    <div className="flex flex-wrap items-center gap-1">
+                        <span
+                            className="inline-block px-2 py-0.5 rounded text-[11px] font-medium text-white"
+                            style={{ backgroundColor: cfg.color }}
+                        >
+                            {cfg.label}
+                        </span>
+                        {extras.length > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 text-[10px] font-semibold">
+                                +{extras.length}
+                            </span>
+                        )}
+                        {u.accessMode === 'custom' && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 text-[10px] font-semibold">
+                                <Sliders size={9} /> Custom ({(u.allowedModules || []).length})
+                            </span>
+                        )}
+                    </div>
+                );
+            },
+        },
         { key: 'status', label: 'Status', render: (r) => <Badge variant={statusVariant[r.status]}>{r.status?.replace(/_/g, ' ')}</Badge> },
         {
-            key: 'actions', label: '', width: '50px', render: (r) => (
-                <button onClick={() => navigate(`/employees/${r._id}`)} className="p-1.5 hover:bg-gray-100 rounded"><Eye size={16} /></button>
-            )
+            key: 'actions', label: '', width: '90px', render: (r) => {
+                const linkedUserId = r.userId?._id || (typeof r.userId === 'string' ? r.userId : null);
+                return (
+                    <div className="flex items-center gap-1">
+                        {isAdmin && linkedUserId && (
+                            <button
+                                onClick={(e) => { e.stopPropagation(); navigate(`/settings?tab=access&userId=${linkedUserId}`); }}
+                                className="p-1.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                                title="Assign Role / Custom Access"
+                            >
+                                <Sliders size={15} />
+                            </button>
+                        )}
+                        <button
+                            onClick={(e) => { e.stopPropagation(); navigate(`/employees/${r._id}`); }}
+                            className="p-1.5 hover:bg-gray-100 rounded"
+                            title="View employee"
+                        >
+                            <Eye size={16} />
+                        </button>
+                    </div>
+                );
+            },
         },
     ];
 
     return (
         <div>
-            <PageHeader title="Employees" description="All team members and their employment details"
-                actions={<Button variant="primary" onClick={() => navigate('/employees/new')}>
-                    <Plus size={16} className="mr-1.5" /> Add Employee
-                </Button>} />
+            <PageHeader title="Employees / Staff" description="All team members, employment details, and linked system access"
+                actions={
+                    <div className="flex items-center gap-2">
+                        {isAdmin && (
+                            <Button variant="outline" onClick={() => navigate('/settings?tab=access')}>
+                                <Sliders size={15} className="mr-1.5" /> Access Assignment
+                            </Button>
+                        )}
+                        <Button variant="primary" onClick={() => navigate('/employees/new')}>
+                            <Plus size={16} className="mr-1.5" /> Add Employee
+                        </Button>
+                    </div>
+                } />
 
             <Card>
                 <div className="p-4 border-b flex gap-3">

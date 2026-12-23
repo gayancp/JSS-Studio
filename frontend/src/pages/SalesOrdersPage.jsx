@@ -46,31 +46,55 @@ export default function SalesOrdersPage() {
         style: 'currency', currency: 'LKR', minimumFractionDigits: 2,
     }).format(n || 0);
 
+    const fmtDatePart = (d) =>
+        d ? new Date(d).toLocaleDateString('en-LK', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+    const fmtTimePart = (d) =>
+        d ? new Date(d).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' }) : '';
+
     const columns = [
         {
-            key: 'orderNumber', label: 'Order #', width: '120px',
-            render: (r) => <span className="font-mono text-xs">{r.orderNumber}</span>,
+            key: 'invoiceNumber', label: 'Invoice #', width: '145px',
+            render: (r) => (
+                <div>
+                    <span className={`font-mono text-xs font-semibold ${r.invoiceNumber ? 'text-indigo-700' : 'text-gray-500'}`}>
+                        {r.invoiceNumber || r.orderNumber || '—'}
+                    </span>
+                    {!r.invoiceNumber && (
+                        <p className="text-[10px] text-amber-600">Not invoiced yet</p>
+                    )}
+                </div>
+            ),
         },
         {
-            key: 'orderDate', label: 'Date',
-            render: (r) => new Date(r.orderDate).toLocaleDateString('en-LK'),
+            key: 'orderDate', label: 'Date & Time',
+            render: (r) => {
+                const dt = r.invoice?.invoiceDate || r.orderDate || r.createdAt;
+                return (
+                    <div className="whitespace-nowrap">
+                        <p className="text-xs font-medium text-gray-900">{fmtDatePart(dt)}</p>
+                        <p className="text-[11px] text-gray-500">{fmtTimePart(dt)}</p>
+                    </div>
+                );
+            },
         },
         {
             key: 'customer', label: 'Customer',
             render: (r) => (
                 <div>
-                    <p className="font-medium text-gray-900">{r.customerSnapshot?.name}</p>
-                    <p className="text-xs text-gray-500">{r.customerSnapshot?.code}</p>
+                    <p className="font-medium text-gray-900">{r.customerSnapshot?.name || r.customerId?.displayName || '—'}</p>
+                    {(r.customerId?.primaryContact?.phone || r.customerSnapshot?.phone) && (
+                        <p className="text-xs text-gray-500">{r.customerId?.primaryContact?.phone || r.customerSnapshot?.phone}</p>
+                    )}
                 </div>
             ),
         },
         {
             key: 'itemsCount', label: 'Items',
-            render: (r) => <span className="text-sm">{r.items?.length || 0}</span>,
+            render: (r) => <span className="text-sm font-medium">{r.items?.length || 0}</span>,
         },
         {
             key: 'grandTotal', label: 'Total',
-            render: (r) => <span className="font-medium">{fmt(r.grandTotal)}</span>,
+            render: (r) => <span className="font-semibold tabular-nums">{fmt(r.invoice?.grandTotal ?? r.grandTotal)}</span>,
         },
         {
             key: 'salesRep', label: 'Sales Rep',
@@ -141,7 +165,7 @@ export default function SalesOrdersPage() {
                         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                         <input
                             type="text"
-                            placeholder="Search by order number or customer..."
+                            placeholder="Search by invoice #, order #, or customer..."
                             className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-200 focus:border-primary-500 text-sm"
                             value={filters.search}
                             onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value, page: 1 }))}

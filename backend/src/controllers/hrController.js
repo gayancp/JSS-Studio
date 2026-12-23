@@ -197,6 +197,7 @@ export const getEmployees = asyncHandler(async (req, res) => {
             .populate('departmentId', 'name code')
             .populate('designationId', 'name code')
             .populate('reportsToId', 'firstName lastName employeeCode')
+            .populate('userId', 'firstName lastName email role additionalRoles accessMode allowedModules isActive')
             .sort(sortObj).skip(skip).limit(pageSize),
         Employee.countDocuments(filter),
     ]);
@@ -213,7 +214,7 @@ export const getEmployeeById = asyncHandler(async (req, res) => {
         .populate('departmentId', 'name code')
         .populate('designationId', 'name code')
         .populate('reportsToId', 'firstName lastName employeeCode')
-        .populate('userId', 'email role isActive')
+        .populate('userId', 'firstName lastName email role additionalRoles accessMode allowedModules isActive')
         .populate('workShift', 'name startTime endTime')
         .populate('salaryStructureId', 'name code components');
     if (!emp) { res.status(404); throw new Error('Employee not found'); }

@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
     Plus, Trash2, ArrowLeft, Save, AlertTriangle,
-    UserPlus,
 } from 'lucide-react';
 
 import PageHeader from '../components/ui/PageHeader';
@@ -19,7 +18,6 @@ import { productsApi } from '../features/products/productsApi';
 import { stockApi } from '../features/stock/stockApi';
 import { useWarehouses } from '../features/warehouses/useWarehouses';
 import { useCreateSalesOrder } from '../features/salesOrders/useSalesOrders';
-import QuickCreateCustomerModal from '../features/customers/QuickCreateCustomerModal';
 
 export default function SalesOrderFormPage() {
     const navigate = useNavigate();
@@ -36,9 +34,6 @@ export default function SalesOrderFormPage() {
     const [items, setItems] = useState([]);
     const [shippingCost, setShippingCost] = useState(0);
     const [orderDiscountPercent, setOrderDiscountPercent] = useState(0);
-
-    // Quick-create modals
-    const [isQuickCustomerOpen, setIsQuickCustomerOpen] = useState(false);
 
     // Data
     const { data: customersData } = useQuery({
@@ -94,7 +89,7 @@ export default function SalesOrderFormPage() {
 
     const customerOptions = customers.map((c) => ({
         value: c._id,
-        label: `${c.displayName} (${c.customerCode})`,
+        label: `${c.displayName}${c.primaryContact?.phone ? ` (${c.primaryContact.phone})` : ''}`,
     }));
 
     const warehouseOptions = warehouses.map((w) => ({
@@ -266,24 +261,15 @@ export default function SalesOrderFormPage() {
                         <h3 className="text-sm font-semibold text-gray-700 mb-4">Customer & Delivery</h3>
                         <div className="space-y-4">
 
-                            {/* Customer with quick-create button */}
-                            <div className="flex gap-2 items-end">
-                                <div className="flex-1">
-                                    <Select
-                                        label="Customer" required
-                                        placeholder="Select a customer..."
-                                        options={customerOptions}
-                                        value={customerId}
-                                        onChange={(e) => { setCustomerId(e.target.value); setShippingAddressLabel(''); }}
-                                    />
-                                </div>
-                                <Button
-                                    variant="outline"
-                                    type="button"
-                                    onClick={() => setIsQuickCustomerOpen(true)}
-                                    title="Quick add new customer">
-                                    <UserPlus size={14} />
-                                </Button>
+                            {/* Customer selector (created via POS Terminal checkout) */}
+                            <div>
+                                <Select
+                                    label="Customer" required
+                                    placeholder="Select a customer..."
+                                    options={customerOptions}
+                                    value={customerId}
+                                    onChange={(e) => { setCustomerId(e.target.value); setShippingAddressLabel(''); }}
+                                />
                             </div>
 
                             {/* Warehouse picker */}
@@ -303,18 +289,12 @@ export default function SalesOrderFormPage() {
                             {selectedCustomer && (
                                 <div className="bg-gray-50 rounded-lg p-3 text-sm space-y-1">
                                     <p>
-                                        <span className="text-gray-500">Tax Reg:</span>{' '}
-                                        {selectedCustomer.taxRegistrationNumber || '—'}
+                                        <span className="text-gray-500">Contact:</span>{' '}
+                                        {selectedCustomer.primaryContact?.phone || '—'}
                                     </p>
                                     <p>
-                                        <span className="text-gray-500">Terms:</span>{' '}
-                                        {selectedCustomer.paymentTerms?.type?.toUpperCase()}
-                                        {selectedCustomer.paymentTerms?.type === 'credit'
-                                            && ` (${selectedCustomer.paymentTerms.creditDays}d)`}
-                                    </p>
-                                    <p>
-                                        <span className="text-gray-500">Available credit:</span>{' '}
-                                        {fmt(selectedCustomer.creditStatus?.availableCredit || 0)}
+                                        <span className="text-gray-500">Outstanding:</span>{' '}
+                                        {fmt(selectedCustomer.creditStatus?.currentBalance || 0)}
                                     </p>
                                     <p>
                                         <span className="text-gray-500">Default discount:</span>{' '}
@@ -564,13 +544,6 @@ export default function SalesOrderFormPage() {
                     </Card>
                 </div>
             </div>
-
-            {/* Quick-create modals */}
-            <QuickCreateCustomerModal
-                isOpen={isQuickCustomerOpen}
-                onClose={() => setIsQuickCustomerOpen(false)}
-                onCreated={(newCustomer) => setCustomerId(newCustomer._id)}
-            />
         </div>
     );
 }

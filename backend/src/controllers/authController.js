@@ -11,7 +11,10 @@ const LOCK_TIME_MINUTES = 15;
  * @access  Public for first user (becomes admin), then Admin-only
  */
 export const register = asyncHandler(async (req, res) => {
-    const { firstName, lastName, email, phone, password, role } = req.body;
+    const {
+        firstName, lastName, email, phone, password, role,
+        additionalRoles, accessMode, allowedModules, nic, address,
+    } = req.body;
 
     // Check if user exists
     const userExists = await User.findOne({ email });
@@ -33,6 +36,7 @@ export const register = asyncHandler(async (req, res) => {
         assignedRole = role;
     }
 
+    const isAdminCreating = req.user && req.user.role === 'admin';
     const user = await User.create({
         firstName,
         lastName,
@@ -40,6 +44,11 @@ export const register = asyncHandler(async (req, res) => {
         phone,
         password,
         role: assignedRole,
+        additionalRoles: isAdminCreating && Array.isArray(additionalRoles) ? additionalRoles : [],
+        accessMode: isAdminCreating && accessMode === 'custom' ? 'custom' : 'role',
+        allowedModules: isAdminCreating && Array.isArray(allowedModules) ? allowedModules : [],
+        nic,
+        address,
         createdBy: req.user?._id,
     });
 
@@ -56,6 +65,9 @@ export const register = asyncHandler(async (req, res) => {
                 fullName: user.fullName,
                 email: user.email,
                 role: user.role,
+                additionalRoles: user.additionalRoles || [],
+                accessMode: user.accessMode || 'role',
+                allowedModules: user.allowedModules || [],
             },
         });
     } else {
@@ -129,6 +141,9 @@ export const login = asyncHandler(async (req, res) => {
             fullName: user.fullName,
             email: user.email,
             role: user.role,
+            additionalRoles: user.additionalRoles || [],
+            accessMode: user.accessMode || 'role',
+            allowedModules: user.allowedModules || [],
             lastLogin: user.lastLogin,
             token,
         },

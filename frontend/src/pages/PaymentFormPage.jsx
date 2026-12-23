@@ -96,7 +96,10 @@ export default function PaymentFormPage() {
         })();
     }, [preInvoiceId, preBillId]);
 
-    const customerOptions = (customersData?.data || []).map((c) => ({ value: c._id, label: `${c.displayName} (${c.customerCode})` }));
+    const customerOptions = (customersData?.data || []).map((c) => ({
+        value: c._id,
+        label: `${c.displayName}${c.primaryContact?.phone ? ` (${c.primaryContact.phone})` : ''}`,
+    }));
     const supplierOptions = (suppliersData?.data || []).map((s) => ({ value: s._id, label: `${s.displayName} (${s.supplierCode})` }));
     const openDocs = direction === 'received' ? (invoicesData?.data || []) : (billsData?.data || []);
 

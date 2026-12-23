@@ -425,3 +425,150 @@ export const getEligibleOrders = asyncHandler(async (req, res) => {
 
     res.json({ success: true, count: enriched.length, data: enriched });
 });
+
+/**
+ * POST /api/returns/pos-return
+ * Fast, warehouse-aware POS counter return / exchange restocking.
+ */
+export const processPosReturn = asyncHandler(async (req, res) => {
+    const {
+        warehouseId, customerId, salesOrderId, invoiceId, invoiceNumber,
+        items, notes, isExchange = false,
+    } = req.body;
+
+    if (!warehouseId) {
+        res.status(400);
+        throw new Error('Warehouse / Branch is required for POS return');
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+        res.status(400);
+        throw new Error('At least one return item is required');
+    }
+
+    const session = await mongoose.startSession();
+    let createdReturn = null;
+    let totalCredit = 0;
+
+    try {
+        await session.withTransaction(async () => {
+            const customer = customerId ? await Customer.findById(customerId).session(session) : null;
+            const preparedItems = [];
+
+            for (let idx = 0; idx < items.length; idx++) {
+                const it = items[idx];
+                const qty = Math.max(0, Number(it.quantity) || 0);
+                if (!it.productId || qty <= 0) continue;
+
+                const product = await Product.findById(it.productId).session(session);
+                if (!product) {
+                    throw new Error(`Product not found for return item #${idx + 1}`);
+                }
+
+                const unitPrice = Math.max(0, Number(it.unitPrice ?? product.basePrice ?? 0));
+                const refundAmount = +(qty * unitPrice).toFixed(2);
+                totalCredit = +(totalCredit + refundAmount).toFixed(2);
+
+                const stockResult = await increaseStock({
+                    productId: product._id,
+                    warehouseId,
+                    quantity: qty,
+                    costPerUnit: product.costs?.averageCost || product.costs?.lastPurchaseCost || unitPrice,
+                    movementType: 'sale_return',
+                    sourceDocument: {
+                        type: 'customer_return',
+                        id: invoiceId || salesOrderId || product._id,
+                        number: invoiceNumber || 'POS-RETURN',
+                    },
+                    reason: invoiceNumber
+                        ? `Return from Invoice ${invoiceNumber}`
+                        : 'POS / Order Return',
+                    userId: req.user._id,
+                    session,
+                });
+
+                preparedItems.push({
+                    lineNumber: idx + 1,
+                    productId: product._id,
+                    productCode: product.productCode,
+                    productName: product.name,
+                    salesOrderId: salesOrderId || undefined,
+                    invoiceId: invoiceId || undefined,
+                    quantityReturned: qty,
+                    unitOfMeasure: product.unitOfMeasure || 'pc',
+                    unitPrice,
+                    reason: it.reason || 'customer_changed_mind',
+                    condition: 'resellable',
+                    disposition: 'restock',
+                    refundable: true,
+                    refundAmount,
+                    stockMovementId: stockResult.movement._id,
+                    restockedAt: new Date(),
+                    restockedToWarehouseId: warehouseId,
+                });
+            }
+
+            if (preparedItems.length === 0) {
+                throw new Error('No valid return items to process');
+            }
+
+            if (customer) {
+                const ret = new CustomerReturn({
+                    customerId: customer._id,
+                    customerSnapshot: {
+                        name: customer.displayName,
+                        code: customer.customerCode,
+                        phone: customer.primaryContact?.phone,
+                    },
+                    salesOrderIds: salesOrderId ? [salesOrderId] : [],
+                    invoiceIds: invoiceId ? [invoiceId] : [],
+                    requestDate: new Date(),
+                    receivedDate: new Date(),
+                    completedDate: new Date(),
+                    items: preparedItems,
+                    totalReturnValue: totalCredit,
+                    totalRefundAmount: totalCredit,
+                    returnToWarehouseId: warehouseId,
+                    status: 'completed',
+                    resolution: isExchange ? 'exchange' : 'refund',
+                    customerNotes: notes || (invoiceNumber ? `Return for ${invoiceNumber}` : 'POS / Order Return'),
+                    createdBy: req.user._id,
+                });
+                await ret.save({ session });
+                createdReturn = ret;
+            }
+
+            // Keep linked Invoice balance & Customer outstanding balance synced (for non-exchange returns)
+            if (invoiceId && !isExchange) {
+                const InvoiceModel = (await import('../models/Invoice.js')).default;
+                const { updateCustomerBalance } = await import('./paymentController.js');
+                const inv = await InvoiceModel.findById(invoiceId).session(session);
+                if (inv) {
+                    const currentBalance = Number(inv.balanceDue) || 0;
+                    const newBalance = Math.max(0, +(currentBalance - totalCredit).toFixed(2));
+                    inv.balanceDue = newBalance;
+                    if (newBalance === 0 && inv.paymentStatus !== 'paid') {
+                        inv.paymentStatus = 'paid';
+                        inv.fullyPaidAt = new Date();
+                    }
+                    await inv.save({ session });
+                }
+                if (customer) {
+                    await updateCustomerBalance(customer._id, session);
+                }
+            }
+        });
+    } finally {
+        session.endSession();
+    }
+
+    res.status(201).json({
+        success: true,
+        message: `Returned ${items.length} item(s) and restocked to selected branch`,
+        data: {
+            returnId: createdReturn?._id || null,
+            rmaNumber: createdReturn?.rmaNumber || null,
+            totalCredit,
+            warehouseId,
+        },
+    });
+});

@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import {
-    Calendar as CalendarIcon, Filter, X, RefreshCw, Clock, User,
-    FileText, ArrowLeftRight, PiggyBank, ArrowDownRight, ArrowUpRight, ShieldAlert
+    X, RefreshCw, Clock, User, ArrowDownRight, ArrowUpRight,
+    ShieldAlert, FileDown, FileSpreadsheet, Lock,
 } from 'lucide-react';
 
 import PageHeader from '../components/ui/PageHeader';
@@ -15,13 +16,43 @@ import EmptyState from '../components/ui/EmptyState';
 import Pagination from '../components/ui/Pagination';
 import Select from '../components/ui/Select';
 import Input from '../components/ui/Input';
+import CloseRegisterModal from '../features/posSessions/CloseRegisterModal';
+import RegisterCloseReminderBanner from '../features/posSessions/RegisterCloseReminderBanner';
 import { posSessionsApi } from '../features/posSessions/posSessionsApi';
 import { usersApi } from '../features/users/usersApi';
+import { useCompanySettings } from '../features/settings/useSettings';
+import { useAuthStore } from '../store/authStore';
+import { exportTableToPdf, exportTableToExcel } from '../utils/reportExport';
+
+const fmt = (n) =>
+    new Intl.NumberFormat('en-LK', {
+        style: 'currency',
+        currency: 'LKR',
+        minimumFractionDigits: 2,
+    }).format(Number(n) || 0);
+
+const fmtDate = (d) =>
+    d
+        ? new Date(d).toLocaleString('en-LK', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+        })
+        : '—';
+
+const getCashierName = (u) => {
+    if (!u) return 'Unknown User';
+    return `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email || 'Unknown User';
+};
 
 export default function PosSessionsPage() {
     const navigate = useNavigate();
+    const { user: currentUser } = useAuthStore();
+    const { data: settingsRes } = useCompanySettings();
+    const companyName = settingsRes?.data?.companyName || 'JSS Studio';
 
-    // Filters State
     const [filters, setFilters] = useState({
         userId: '',
         startDate: '',
@@ -29,121 +60,318 @@ export default function PosSessionsPage() {
         page: 1,
         limit: 15,
     });
+    const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
+    const [isExporting, setIsExporting] = useState(false);
 
-    // Fetch cashiers for filtering
-    const { data: usersRes } = useQuery({
-        queryKey: ['users', { isActive: true, limit: 100 }],
-        queryFn: () => usersApi.list({ isActive: true, limit: 100 }),
+    // Fetch logged-in cashier's active open register for Close flow & shift-end reminder
+    const { data: activeSessionRes } = useQuery({
+        queryKey: ['pos-sessions', 'active'],
+        queryFn: posSessionsApi.getActive,
+        retry: false,
     });
+    const activeSession = activeSessionRes?.data || null;
+
+    // Fetch all cashiers/users for dropdown
+    const { data: usersRes } = useQuery({
+        queryKey: ['users', { limit: 500 }],
+        queryFn: () => usersApi.list({ limit: 500 }),
+    });
+
+    const queryParams = useMemo(() => ({
+        page: filters.page,
+        limit: filters.limit,
+        userId: filters.userId || undefined,
+        startDate: filters.startDate || undefined,
+        endDate: filters.endDate || undefined,
+    }), [filters]);
 
     // Fetch POS register sessions
     const { data: sessionsRes, isLoading, refetch } = useQuery({
-        queryKey: ['pos-sessions', filters],
-        queryFn: () => posSessionsApi.list({
-            ...filters,
-            userId: filters.userId || undefined,
-            startDate: filters.startDate || undefined,
-            endDate: filters.endDate || undefined,
-        }),
+        queryKey: ['pos-sessions', queryParams],
+        queryFn: () => posSessionsApi.list(queryParams),
     });
 
     const sessions = sessionsRes?.data || [];
     const total = sessionsRes?.total || 0;
     const totalPages = sessionsRes?.totalPages || 1;
-    const users = usersRes?.data || [];
+    const users = useMemo(() => usersRes?.data || [], [usersRes]);
 
-    const fmt = (n) => new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR' }).format(n || 0);
+    // Backend summary covers all filtered sessions across pages
+    const summary = sessionsRes?.summary || {
+        activeRegisters: sessions.filter((s) => s.status === 'open').length,
+        totalCashSales: sessions.reduce((acc, s) => acc + (s.cashSales || 0), 0),
+        totalCashExpenses: sessions.reduce((acc, s) => acc + (s.cashExpenses || 0), 0),
+        totalDiscrepancies: sessions.reduce((acc, s) => {
+            if (s.status === 'open') return acc;
+            const expected = (s.openingBalance || 0) + (s.cashSales || 0) - (s.cashExpenses || 0);
+            return acc + ((s.actualClosingBalance || 0) - expected);
+        }, 0),
+    };
 
-    const fmtDate = (d) => d ? new Date(d).toLocaleString('en-LK', {
-        year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
-    }) : '—';
+    const cashierOptions = useMemo(
+        () =>
+            users.map((u) => ({
+                value: u._id,
+                label: `${getCashierName(u)}${u.email ? ` (${u.email})` : ''}`,
+            })),
+        [users]
+    );
+
+    const selectedCashierLabel = useMemo(() => {
+        if (!filters.userId) return 'All Cashiers';
+        const match = users.find((u) => u._id === filters.userId);
+        return match ? getCashierName(match) : 'Selected Cashier';
+    }, [filters.userId, users]);
 
     const clearFilters = () => {
         setFilters({ userId: '', startDate: '', endDate: '', page: 1, limit: 15 });
     };
 
-    const hasFilters = filters.userId || filters.startDate || filters.endDate;
+    const hasFilters = Boolean(filters.userId || filters.startDate || filters.endDate);
+
+    const buildExportPayload = async () => {
+        const res = await posSessionsApi.list({
+            userId: filters.userId || undefined,
+            startDate: filters.startDate || undefined,
+            endDate: filters.endDate || undefined,
+            page: 1,
+            limit: 1000,
+        });
+        const allRows = res?.data || [];
+        const exportSummary = res?.summary || summary;
+
+        const filterLines = [
+            `Cashier: ${selectedCashierLabel}`,
+            ...(filters.startDate ? [`From: ${filters.startDate}`] : []),
+            ...(filters.endDate ? [`To: ${filters.endDate}`] : []),
+        ];
+
+        const kpis = [
+            { label: 'Active Registers', value: String(exportSummary.activeRegisters) },
+            { label: 'Total Cash Sales', value: fmt(exportSummary.totalCashSales) },
+            { label: 'Total Cash Expenses', value: fmt(exportSummary.totalCashExpenses) },
+            { label: 'Total Discrepancies', value: fmt(exportSummary.totalDiscrepancies) },
+        ];
+
+        const headers = [
+            'Cashier',
+            'Status',
+            'Opened At',
+            'Closed At',
+            'Opening Bal (LKR)',
+            'Cash Sales (LKR)',
+            'Cash Exp (LKR)',
+            'Expected Bal (LKR)',
+            'Actual Bal (LKR)',
+            'Discrepancy (LKR)',
+            'Notes',
+        ];
+
+        const pdfRows = allRows.map((row) => {
+            const expected = (row.openingBalance || 0) + (row.cashSales || 0) - (row.cashExpenses || 0);
+            const diff = row.status === 'closed' ? (row.actualClosingBalance || 0) - expected : null;
+            return [
+                getCashierName(row.userId),
+                row.status === 'open' ? 'Open' : 'Closed',
+                fmtDate(row.openedAt),
+                row.closedAt ? fmtDate(row.closedAt) : 'Active Session',
+                fmt(row.openingBalance),
+                fmt(row.cashSales),
+                fmt(row.cashExpenses),
+                fmt(expected),
+                row.status === 'closed' ? fmt(row.actualClosingBalance) : 'Open',
+                diff === null ? '—' : diff === 0 ? 'Balanced' : `${diff > 0 ? '+' : ''}${fmt(diff)}`,
+                row.notes || '—',
+            ];
+        });
+
+        const excelRows = allRows.map((row) => {
+            const expected = (row.openingBalance || 0) + (row.cashSales || 0) - (row.cashExpenses || 0);
+            const diff = row.status === 'closed' ? (row.actualClosingBalance || 0) - expected : 0;
+            return [
+                getCashierName(row.userId),
+                row.status === 'open' ? 'Open' : 'Closed',
+                fmtDate(row.openedAt),
+                row.closedAt ? fmtDate(row.closedAt) : 'Active Session',
+                +(row.openingBalance || 0).toFixed(2),
+                +(row.cashSales || 0).toFixed(2),
+                +(row.cashExpenses || 0).toFixed(2),
+                +expected.toFixed(2),
+                row.status === 'closed' ? +(row.actualClosingBalance || 0).toFixed(2) : '',
+                row.status === 'closed' ? +diff.toFixed(2) : '',
+                row.notes || '',
+            ];
+        });
+
+        const pdfFoot = [
+            'Total',
+            `${allRows.length} session(s)`,
+            '',
+            '',
+            '',
+            fmt(exportSummary.totalCashSales),
+            fmt(exportSummary.totalCashExpenses),
+            '',
+            '',
+            fmt(exportSummary.totalDiscrepancies),
+            '',
+        ];
+
+        const excelFoot = [
+            'Total',
+            `${allRows.length} session(s)`,
+            '',
+            '',
+            '',
+            +(exportSummary.totalCashSales || 0).toFixed(2),
+            +(exportSummary.totalCashExpenses || 0).toFixed(2),
+            '',
+            '',
+            +(exportSummary.totalDiscrepancies || 0).toFixed(2),
+            '',
+        ];
+
+        return { filterLines, kpis, headers, pdfRows, excelRows, pdfFoot, excelFoot, count: allRows.length };
+    };
+
+    const handleExportPdf = async () => {
+        try {
+            setIsExporting(true);
+            const payload = await buildExportPayload();
+            exportTableToPdf({
+                title: 'POS Register Sessions Report',
+                companyName,
+                filterLines: payload.filterLines,
+                kpis: payload.kpis,
+                headers: payload.headers,
+                rows: payload.pdfRows,
+                footRow: payload.pdfFoot,
+                orientation: 'landscape',
+                fileName: 'POS-Sessions-Report',
+            });
+            toast.success(`PDF exported (${payload.count} session${payload.count === 1 ? '' : 's'})`);
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to export PDF');
+        } finally {
+            setIsExporting(false);
+        }
+    };
+
+    const handleExportExcel = async () => {
+        try {
+            setIsExporting(true);
+            const payload = await buildExportPayload();
+            await exportTableToExcel({
+                title: 'POS Sessions Report',
+                companyName,
+                filterLines: payload.filterLines,
+                kpis: payload.kpis,
+                headers: payload.headers,
+                rows: payload.excelRows,
+                footRow: payload.excelFoot,
+                fileName: 'POS-Sessions-Report',
+            });
+            toast.success(`Excel exported (${payload.count} session${payload.count === 1 ? '' : 's'})`);
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to export Excel');
+        } finally {
+            setIsExporting(false);
+        }
+    };
 
     const columns = [
         {
             key: 'cashier',
             label: 'Cashier',
             render: (row) => {
-                const name = row.userId
-                    ? `${row.userId.firstName || ''} ${row.userId.lastName || ''}`.trim() || row.userId.email
-                    : 'Unknown User';
+                const name = getCashierName(row.userId);
+                const isOwnOpen =
+                    row.status === 'open' &&
+                    currentUser?._id &&
+                    String(row.userId?._id || row.userId) === String(currentUser._id);
                 return (
-                    <div className="flex items-center space-x-2">
-                        <div className="bg-indigo-50 text-indigo-700 p-1.5 rounded-full">
+                    <div className="flex items-center gap-2">
+                        <div className="bg-indigo-50 text-indigo-700 p-1.5 rounded-full shrink-0">
                             <User size={14} />
                         </div>
-                        <span className="font-semibold text-gray-900">{name}</span>
+                        <div className="min-w-0">
+                            <span className="font-semibold text-gray-900 block truncate">{name}</span>
+                            {isOwnOpen && (
+                                <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); setIsCloseModalOpen(true); }}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:text-amber-900 hover:underline mt-0.5"
+                                >
+                                    <Lock size={10} /> Close My Register
+                                </button>
+                            )}
+                        </div>
                     </div>
                 );
-            }
+            },
         },
         {
             key: 'status',
             label: 'Status',
             render: (row) => (
-                <Badge variant={row.status === 'open' ? 'success' : 'secondary'} className="capitalize">
+                <Badge variant={row.status === 'open' ? 'success' : 'default'} className="capitalize">
                     {row.status}
                 </Badge>
-            )
+            ),
         },
         {
             key: 'openedAt',
             label: 'Opened At',
             render: (row) => (
-                <div className="flex items-center space-x-1.5 text-xs text-gray-500">
-                    <Clock size={12} />
+                <div className="flex items-center gap-1.5 text-xs text-gray-600 whitespace-nowrap">
+                    <Clock size={12} className="text-gray-400" />
                     <span>{fmtDate(row.openedAt)}</span>
                 </div>
-            )
+            ),
         },
         {
             key: 'closedAt',
             label: 'Closed At',
             render: (row) => (
-                <div className="flex items-center space-x-1.5 text-xs text-gray-500">
-                    <Clock size={12} />
-                    <span>{row.closedAt ? fmtDate(row.closedAt) : 'Active Session'}</span>
+                <div className="flex items-center gap-1.5 text-xs text-gray-600 whitespace-nowrap">
+                    <Clock size={12} className="text-gray-400" />
+                    <span>{row.closedAt ? fmtDate(row.closedAt) : <span className="text-emerald-600 font-medium">Active Session</span>}</span>
                 </div>
-            )
+            ),
         },
         {
             key: 'openingBalance',
             label: 'Opening Bal',
-            render: (row) => <span className="font-mono text-xs">{fmt(row.openingBalance)}</span>
+            render: (row) => <span className="font-mono text-xs tabular-nums">{fmt(row.openingBalance)}</span>,
         },
         {
             key: 'cashSales',
             label: 'Cash Sales',
-            render: (row) => <span className="font-mono text-xs text-emerald-600 font-medium">+{fmt(row.cashSales)}</span>
+            render: (row) => <span className="font-mono text-xs text-emerald-600 font-semibold tabular-nums">+{fmt(row.cashSales)}</span>,
         },
         {
             key: 'cashExpenses',
             label: 'Cash Exp',
-            render: (row) => <span className="font-mono text-xs text-red-500 font-medium">-{fmt(row.cashExpenses)}</span>
+            render: (row) => <span className="font-mono text-xs text-rose-600 font-semibold tabular-nums">-{fmt(row.cashExpenses)}</span>,
         },
         {
             key: 'expectedClosing',
             label: 'Expected Bal',
             render: (row) => {
                 const expected = (row.openingBalance || 0) + (row.cashSales || 0) - (row.cashExpenses || 0);
-                return <span className="font-mono text-xs font-semibold">{fmt(expected)}</span>;
-            }
+                return <span className="font-mono text-xs font-semibold tabular-nums">{fmt(expected)}</span>;
+            },
         },
         {
             key: 'actualClosing',
             label: 'Actual Bal',
             render: (row) => (
                 row.status === 'closed' ? (
-                    <span className="font-mono text-xs font-semibold">{fmt(row.actualClosingBalance)}</span>
+                    <span className="font-mono text-xs font-semibold tabular-nums">{fmt(row.actualClosingBalance)}</span>
                 ) : (
                     <span className="text-xs text-gray-400 italic">Open Register</span>
                 )
-            )
+            ),
         },
         {
             key: 'difference',
@@ -152,17 +380,17 @@ export default function PosSessionsPage() {
                 if (row.status === 'open') return <span className="text-xs text-gray-400">—</span>;
                 const expected = (row.openingBalance || 0) + (row.cashSales || 0) - (row.cashExpenses || 0);
                 const difference = (row.actualClosingBalance || 0) - expected;
-                
+
                 if (difference === 0) {
-                    return <span className="text-xs text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded-full">Balanced</span>;
+                    return <span className="text-xs text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full">Balanced</span>;
                 }
                 const isOver = difference > 0;
                 return (
-                    <span className={`text-xs font-bold font-mono px-2 py-0.5 rounded-full ${isOver ? 'text-amber-700 bg-amber-50' : 'text-rose-700 bg-rose-50'}`}>
+                    <span className={`text-xs font-bold font-mono px-2 py-0.5 rounded-full tabular-nums ${isOver ? 'text-amber-700 bg-amber-50' : 'text-rose-700 bg-rose-50'}`}>
                         {isOver ? '+' : ''}{fmt(difference)}
                     </span>
                 );
-            }
+            },
         },
         {
             key: 'notes',
@@ -171,161 +399,181 @@ export default function PosSessionsPage() {
                 <span className="text-xs text-gray-500 max-w-[200px] truncate block" title={row.notes}>
                     {row.notes || '—'}
                 </span>
-            )
-        }
+            ),
+        },
     ];
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-5">
             <PageHeader
                 title="POS Sessions"
                 description="Monitor active and closed cashier register sessions, cash flows, and balance discrepancies."
-            >
-                <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={() => refetch()} className="shadow-sm">
-                        <RefreshCw size={14} className="mr-1" /> Refresh
-                    </Button>
-                    <Button variant="primary" size="sm" onClick={() => navigate('/pos')} className="shadow-md bg-indigo-600 hover:bg-indigo-700">
-                        Open POS Terminal
-                    </Button>
-                </div>
-            </PageHeader>
+                actions={
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" size="sm" onClick={() => refetch()}>
+                            <RefreshCw size={14} className="mr-1.5" /> Refresh
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={handleExportExcel} disabled={isExporting}>
+                            <FileSpreadsheet size={14} className="mr-1.5 text-emerald-600" /> Export Excel
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={handleExportPdf} disabled={isExporting}>
+                            <FileDown size={14} className="mr-1.5 text-indigo-600" /> Export PDF
+                        </Button>
+                        <Button variant="primary" size="sm" onClick={() => navigate('/pos')}>
+                            Open POS Terminal
+                        </Button>
+                    </div>
+                }
+            />
 
-            {/* Overview KPI row */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <Card className="p-4 bg-white shadow-sm border border-gray-100 flex items-center space-x-4">
-                    <div className="bg-indigo-50 text-indigo-600 p-3 rounded-lg">
-                        <Clock size={24} />
-                    </div>
-                    <div>
-                        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Active Registers</p>
-                        <p className="text-2xl font-bold text-gray-900 mt-1">
-                            {sessions.filter(s => s.status === 'open').length}
-                        </p>
-                    </div>
-                </Card>
-                
-                <Card className="p-4 bg-white shadow-sm border border-gray-100 flex items-center space-x-4">
-                    <div className="bg-emerald-50 text-emerald-600 p-3 rounded-lg">
-                        <ArrowUpRight size={24} />
-                    </div>
-                    <div>
-                        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Total Cash Sales</p>
-                        <p className="text-2xl font-bold text-emerald-600 mt-1">
-                            {fmt(sessions.reduce((acc, s) => acc + (s.cashSales || 0), 0))}
-                        </p>
-                    </div>
-                </Card>
+            {/* Shift-End Register Close Reminder & Active Session Bar */}
+            <RegisterCloseReminderBanner
+                session={activeSession}
+                onCloseRegister={() => setIsCloseModalOpen(true)}
+            />
 
-                <Card className="p-4 bg-white shadow-sm border border-gray-100 flex items-center space-x-4">
-                    <div className="bg-rose-50 text-rose-600 p-3 rounded-lg">
-                        <ArrowDownRight size={24} />
+            {/* Overview KPI Row (reflects full filtered dataset) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <Card className="p-4 flex items-center gap-3.5">
+                    <div className="bg-indigo-50 text-indigo-600 p-3 rounded-xl shrink-0">
+                        <Clock size={22} />
                     </div>
-                    <div>
-                        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Total Cash Expenses</p>
-                        <p className="text-2xl font-bold text-rose-600 mt-1">
-                            {fmt(sessions.reduce((acc, s) => acc + (s.cashExpenses || 0), 0))}
+                    <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Active Registers</p>
+                        <p className="text-xl font-bold text-gray-900 tabular-nums mt-0.5">
+                            {summary.activeRegisters}
                         </p>
                     </div>
                 </Card>
 
-                <Card className="p-4 bg-white shadow-sm border border-gray-100 flex items-center space-x-4">
-                    <div className="bg-amber-50 text-amber-600 p-3 rounded-lg">
-                        <ShieldAlert size={24} />
+                <Card className="p-4 flex items-center gap-3.5">
+                    <div className="bg-emerald-50 text-emerald-600 p-3 rounded-xl shrink-0">
+                        <ArrowUpRight size={22} />
                     </div>
-                    <div>
-                        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Total Discrepancies</p>
-                        <p className="text-2xl font-bold text-amber-700 mt-1">
-                            {fmt(sessions.reduce((acc, s) => {
-                                if (s.status === 'open') return acc;
-                                const expected = (s.openingBalance || 0) + (s.cashSales || 0) - (s.cashExpenses || 0);
-                                return acc + ((s.actualClosingBalance || 0) - expected);
-                            }, 0))}
+                    <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Total Cash Sales</p>
+                        <p className="text-lg font-bold text-emerald-600 tabular-nums mt-0.5 truncate">
+                            {fmt(summary.totalCashSales)}
+                        </p>
+                    </div>
+                </Card>
+
+                <Card className="p-4 flex items-center gap-3.5">
+                    <div className="bg-rose-50 text-rose-600 p-3 rounded-xl shrink-0">
+                        <ArrowDownRight size={22} />
+                    </div>
+                    <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Total Cash Expenses</p>
+                        <p className="text-lg font-bold text-rose-600 tabular-nums mt-0.5 truncate">
+                            {fmt(summary.totalCashExpenses)}
+                        </p>
+                    </div>
+                </Card>
+
+                <Card className="p-4 flex items-center gap-3.5">
+                    <div className="bg-amber-50 text-amber-600 p-3 rounded-xl shrink-0">
+                        <ShieldAlert size={22} />
+                    </div>
+                    <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Total Discrepancies</p>
+                        <p className={`text-lg font-bold tabular-nums mt-0.5 truncate ${summary.totalDiscrepancies < 0 ? 'text-rose-600' : 'text-amber-700'}`}>
+                            {summary.totalDiscrepancies > 0 ? '+' : ''}{fmt(summary.totalDiscrepancies)}
                         </p>
                     </div>
                 </Card>
             </div>
 
-            {/* Filters Bar */}
-            <Card className="p-5 bg-white shadow-sm border border-gray-150 rounded-xl">
-                <div className="flex flex-col md:flex-row md:items-end gap-4">
-                    <div className="flex-1 min-w-[200px]">
-                        <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-2">Cashier</label>
+            {/* Filters Bar: Cashier Dropdown + Start Date + End Date */}
+            <Card className="p-4">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    <div className="md:col-span-5">
                         <Select
+                            label="Cashier"
+                            placeholder="All Cashiers"
+                            options={cashierOptions}
                             value={filters.userId}
-                            onChange={(e) => setFilters(f => ({ ...f, userId: e.target.value, page: 1 }))}
-                            className="w-full"
-                        >
-                            <option value="">All Cashiers</option>
-                            {users.map(u => (
-                                <option key={u._id} value={u._id}>
-                                    {u.firstName || ''} {u.lastName || ''} ({u.email})
-                                </option>
-                            ))}
-                        </Select>
+                            onChange={(e) => setFilters((f) => ({ ...f, userId: e.target.value, page: 1 }))}
+                        />
                     </div>
 
-                    <div className="flex-1 min-w-[150px]">
-                        <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-2">Start Date</label>
+                    <div className="md:col-span-3">
                         <Input
+                            label="Start Date"
                             type="date"
                             value={filters.startDate}
-                            onChange={(e) => setFilters(f => ({ ...f, startDate: e.target.value, page: 1 }))}
-                            className="w-full"
+                            max={filters.endDate || undefined}
+                            onChange={(e) => setFilters((f) => ({ ...f, startDate: e.target.value, page: 1 }))}
                         />
                     </div>
 
-                    <div className="flex-1 min-w-[150px]">
-                        <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-2">End Date</label>
+                    <div className="md:col-span-3">
                         <Input
+                            label="End Date"
                             type="date"
                             value={filters.endDate}
-                            onChange={(e) => setFilters(f => ({ ...f, endDate: e.target.value, page: 1 }))}
-                            className="w-full"
+                            min={filters.startDate || undefined}
+                            onChange={(e) => setFilters((f) => ({ ...f, endDate: e.target.value, page: 1 }))}
                         />
                     </div>
 
-                    {hasFilters && (
-                        <Button
-                            variant="outline"
-                            onClick={clearFilters}
-                            className="h-10 text-gray-600 border-gray-300 hover:bg-gray-50 flex items-center justify-center px-4"
-                        >
-                            <X size={14} className="mr-1" /> Clear
-                        </Button>
-                    )}
+                    <div className="md:col-span-1 flex justify-end">
+                        {hasFilters && (
+                            <Button
+                                variant="outline"
+                                onClick={clearFilters}
+                                className="w-full h-[42px] text-gray-600"
+                                title="Clear filters"
+                            >
+                                <X size={15} />
+                            </Button>
+                        )}
+                    </div>
                 </div>
             </Card>
 
             {/* Register Sessions Table */}
-            <Card className="shadow-md border border-gray-150 overflow-hidden rounded-xl bg-white">
+            <Card className="overflow-hidden">
                 {isLoading ? (
-                    <div className="flex justify-center items-center py-24">
-                        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600"></div>
+                    <div className="flex justify-center items-center py-20">
+                        <div className="animate-spin rounded-full h-9 w-9 border-b-2 border-indigo-600" />
                     </div>
                 ) : sessions.length === 0 ? (
                     <EmptyState
                         title="No POS Sessions Found"
-                        description="There are no register histories matches your selection or filter queries."
+                        description={
+                            hasFilters
+                                ? 'No register sessions match your selected cashier or date range.'
+                                : 'Open a cash register in the POS Terminal to start tracking sessions.'
+                        }
                         icon={Clock}
+                        action={
+                            hasFilters ? (
+                                <Button variant="outline" onClick={clearFilters}>Clear Filters</Button>
+                            ) : (
+                                <Button variant="primary" onClick={() => navigate('/pos')}>Open POS Terminal</Button>
+                            )
+                        }
                     />
                 ) : (
                     <>
                         <div className="overflow-x-auto">
                             <Table columns={columns} data={sessions} />
                         </div>
-                        {totalPages > 1 && (
-                            <div className="p-4 border-t bg-gray-50">
-                                <Pagination
-                                    currentPage={filters.page}
-                                    totalPages={totalPages}
-                                    onPageChange={(page) => setFilters(f => ({ ...f, page }))}
-                                />
-                            </div>
-                        )}
+                        <Pagination
+                            page={filters.page}
+                            totalPages={totalPages}
+                            total={total}
+                            onPageChange={(page) => setFilters((f) => ({ ...f, page }))}
+                        />
                     </>
                 )}
             </Card>
+
+            <CloseRegisterModal
+                isOpen={isCloseModalOpen}
+                onClose={() => setIsCloseModalOpen(false)}
+                session={activeSession}
+            />
         </div>
     );
 }

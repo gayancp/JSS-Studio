@@ -70,10 +70,12 @@ export const createInvoice = asyncHandler(async (req, res) => {
             code: customer.customerCode,
             taxRegistrationNumber: customer.taxRegistrationNumber,
             contactName: customer.primaryContact?.name,
+            phone: customer.primaryContact?.phone,
         },
         billingAddress: customer.billingAddress,
         shippingAddress: customer.shippingAddresses?.find((a) => a.isDefault) || customer.billingAddress,
-        salesRepId: customer.assignedSalesRep,
+        source: rest.source || 'manual',
+        salesRepId: customer.assignedSalesRep || req.user._id,
         paymentTerms: {
             type: customer.paymentTerms?.type || 'cod',
             creditDays: customer.paymentTerms?.creditDays || 0,
@@ -157,6 +159,7 @@ export const generateInvoiceFromOrders = async ({
         },
         billingAddress: customer.billingAddress,
         shippingAddress: orders[0].shippingAddress || customer.billingAddress,
+        source: orders[0].source === 'pos' ? 'pos' : 'sales_order',
         salesOrderIds: orders.map((o) => o._id),
         salesOrderNumbers: orders.map((o) => o.orderNumber),
         invoiceType,
@@ -323,18 +326,54 @@ export const getInvoices = asyncHandler(async (req, res) => {
     const skip = (Number(page) - 1) * Number(limit);
     const sortObj = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
 
-    const [invoices, total] = await Promise.all([
+    const [invoices, total, creditSummaryAgg] = await Promise.all([
         Invoice.find(filter)
-            .populate('customerId', 'displayName customerCode')
-            .populate('salesOrderIds', 'orderNumber')
+            .populate('customerId', 'displayName customerCode primaryContact creditStatus')
+            .populate('salesRepId', 'firstName lastName')
+            .populate({
+                path: 'salesOrderIds',
+                select: 'orderNumber sourceWarehouseId salesRepId',
+                populate: [
+                    { path: 'salesRepId', select: 'firstName lastName' },
+                    { path: 'sourceWarehouseId', select: 'name warehouseCode' },
+                ],
+            })
             .sort(sortObj).skip(skip).limit(Number(limit)),
         Invoice.countDocuments(filter),
+        Invoice.aggregate([
+            {
+                $match: {
+                    deletedAt: null,
+                    ...filter,
+                    $or: [
+                        { paymentStatus: { $in: ['unpaid', 'partially_paid', 'overdue'] } },
+                        { paymentMethod: 'credit' },
+                        { 'paymentTerms.type': 'credit' },
+                    ],
+                },
+            },
+            {
+                $group: {
+                    _id: null,
+                    totalCredit: { $sum: { $ifNull: ['$grandTotal', 0] } },
+                    totalCollected: { $sum: { $ifNull: ['$amountPaid', 0] } },
+                    outstandingBalance: { $sum: { $ifNull: ['$balanceDue', 0] } },
+                    creditCount: { $sum: 1 },
+                },
+            },
+        ]),
     ]);
 
     res.json({
         success: true,
         count: invoices.length, total,
         page: Number(page), totalPages: Math.ceil(total / Number(limit)),
+        creditSummary: {
+            totalCredit: +(creditSummaryAgg[0]?.totalCredit || 0).toFixed(2),
+            totalCollected: +(creditSummaryAgg[0]?.totalCollected || 0).toFixed(2),
+            outstandingBalance: +(creditSummaryAgg[0]?.outstandingBalance || 0).toFixed(2),
+            creditCount: creditSummaryAgg[0]?.creditCount || 0,
+        },
         data: invoices,
     });
 });
@@ -345,7 +384,11 @@ export const getInvoices = asyncHandler(async (req, res) => {
 export const getInvoiceById = asyncHandler(async (req, res) => {
     const invoice = await Invoice.findById(req.params.id)
         .populate('customerId', 'displayName customerCode taxRegistrationNumber primaryContact paymentTerms creditStatus')
-        .populate('salesOrderIds', 'orderNumber orderDate')
+        .populate({
+            path: 'salesOrderIds',
+            select: 'orderNumber orderDate sourceWarehouseId',
+            populate: { path: 'sourceWarehouseId', select: 'name warehouseCode' },
+        })
         .populate('salesRepId', 'firstName lastName')
         .populate('createdBy', 'firstName lastName')
         .populate('cancelledBy', 'firstName lastName');

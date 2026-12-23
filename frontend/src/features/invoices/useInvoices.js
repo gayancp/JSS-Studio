@@ -14,16 +14,26 @@ export const useInvoice = (id) => useQuery({
     enabled: !!id,
 });
 
+const invalidateFinancials = (qc) => {
+    qc.invalidateQueries({ queryKey: ['invoices'] });
+    qc.invalidateQueries({ queryKey: ['invoicesAging'] });
+    qc.invalidateQueries({ queryKey: ['customers'] });
+    qc.invalidateQueries({ queryKey: ['dashboardKpis'] });
+    qc.invalidateQueries({ queryKey: ['revenueChart'] });
+    qc.invalidateQueries({ queryKey: ['topCustomers'] });
+    qc.invalidateQueries({ queryKey: ['twoMonthComparison'] });
+    qc.invalidateQueries({ queryKey: ['financialSnapshot'] });
+    qc.invalidateQueries({ queryKey: ['financial-reports'] });
+    qc.invalidateQueries({ queryKey: ['salesSummary'] });
+};
+
 export const useCreateInvoice = () => {
     const qc = useQueryClient();
     return useMutation({
         mutationFn: invoicesApi.create,
         onSuccess: () => {
-            qc.invalidateQueries({ queryKey: ['invoices'] });
-            qc.invalidateQueries({ queryKey: ['invoicesAging'] });
-            qc.invalidateQueries({ queryKey: ['customers'] });
-            qc.invalidateQueries({ queryKey: ['dashboard'] });
-            toast.success('Invoice created');
+            invalidateFinancials(qc);
+            toast.success('Invoice created & synced with Financials');
         },
         onError: (err) => toast.error(err.response?.data?.message || 'Failed'),
     });
@@ -34,11 +44,8 @@ export const useGenerateFromSO = () => {
     return useMutation({
         mutationFn: invoicesApi.createFromSalesOrder,
         onSuccess: () => {
-            qc.invalidateQueries({ queryKey: ['invoices'] });
-            qc.invalidateQueries({ queryKey: ['invoicesAging'] });
+            invalidateFinancials(qc);
             qc.invalidateQueries({ queryKey: ['salesOrders'] });
-            qc.invalidateQueries({ queryKey: ['customers'] });
-            qc.invalidateQueries({ queryKey: ['dashboard'] });
             toast.success('Invoice generated from sales order');
         },
         onError: (err) => toast.error(err.response?.data?.message || 'Failed'),
@@ -50,10 +57,8 @@ export const useChangeInvoiceStatus = () => {
     return useMutation({
         mutationFn: ({ id, status, reason }) => invoicesApi.changeStatus(id, status, reason),
         onSuccess: () => {
-            qc.invalidateQueries({ queryKey: ['invoices'] });
-            qc.invalidateQueries({ queryKey: ['invoicesAging'] });
+            invalidateFinancials(qc);
             qc.invalidateQueries({ queryKey: ['invoice'] });
-            qc.invalidateQueries({ queryKey: ['dashboard'] });
             toast.success('Status updated');
         },
         onError: (err) => toast.error(err.response?.data?.message || 'Failed'),

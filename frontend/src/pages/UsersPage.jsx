@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Plus, Edit, Trash2, Search, UserCog, ShieldCheck, ShieldOff, Mail, Phone } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, Edit, Trash2, Search, UserCog, ShieldCheck, ShieldOff, Mail, Phone, Sliders } from 'lucide-react';
 
 import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
@@ -18,6 +19,7 @@ import AdminVerificationModal from '../features/auth/AdminVerificationModal';
 import { useAdminVerify } from '../features/auth/useAdminVerify';
 
 export default function UsersPage() {
+    const navigate = useNavigate();
     const { user: currentUser } = useAuthStore();
 
     const [filters, setFilters] = useState({ search: '', role: '', isActive: '', page: 1, limit: 20 });
@@ -58,15 +60,34 @@ export default function UsersPage() {
             ),
         },
         {
-            key: 'role', label: 'Role',
+            key: 'role', label: 'Roles & Access',
             render: (r) => {
                 const cfg = getRoleConfig(r.role);
+                const extras = Array.isArray(r.additionalRoles) ? r.additionalRoles : [];
                 return (
-                    <span
-                        className="inline-block px-2 py-0.5 rounded text-xs font-medium text-white"
-                        style={{ backgroundColor: cfg.color }}>
-                        {cfg.label}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                        <span
+                            className="inline-block px-2 py-0.5 rounded text-xs font-medium text-white"
+                            style={{ backgroundColor: cfg.color }}>
+                            {cfg.label}
+                        </span>
+                        {extras.map((extraRole) => {
+                            const extraCfg = getRoleConfig(extraRole);
+                            return (
+                                <span
+                                    key={extraRole}
+                                    className="inline-block px-2 py-0.5 rounded text-[11px] font-medium text-white opacity-90"
+                                    style={{ backgroundColor: extraCfg.color }}>
+                                    +{extraCfg.label}
+                                </span>
+                            );
+                        })}
+                        {r.accessMode === 'custom' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-100 text-purple-700 text-[11px] font-semibold">
+                                <Sliders size={10} /> Custom ({(r.allowedModules || []).length})
+                            </span>
+                        )}
+                    </div>
                 );
             },
         },
@@ -87,9 +108,15 @@ export default function UsersPage() {
             render: (r) => new Date(r.createdAt).toLocaleDateString('en-LK'),
         },
         {
-            key: 'actions', label: 'Actions', width: '120px',
+            key: 'actions', label: 'Actions', width: '150px',
             render: (r) => (
                 <div className="flex gap-1">
+                    <button
+                        onClick={(e) => { e.stopPropagation(); navigate(`/settings?tab=access&userId=${r._id}`); }}
+                        className="p-1.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                        title="Configure Access Assignment">
+                        <Sliders size={16} />
+                    </button>
                     <button
                         onClick={(e) => { e.stopPropagation(); setEditing(r); setIsFormOpen(true); }}
                         className="p-1.5 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded"
@@ -125,12 +152,17 @@ export default function UsersPage() {
     return (
         <div>
             <PageHeader
-                title="Users"
-                description="Manage team members and their access levels"
+                title="Staff / Users"
+                description="Manage team members, combined roles, and custom module access"
                 actions={
-                    <Button variant="primary" onClick={() => { setEditing(null); setIsFormOpen(true); }}>
-                        <Plus size={16} className="mr-1.5" /> Add User
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        <Button variant="outline" onClick={() => navigate('/settings?tab=access')}>
+                            <Sliders size={15} className="mr-1.5" /> Access Assignment
+                        </Button>
+                        <Button variant="primary" onClick={() => { setEditing(null); setIsFormOpen(true); }}>
+                            <Plus size={16} className="mr-1.5" /> Add User
+                        </Button>
+                    </div>
                 }
             />
 

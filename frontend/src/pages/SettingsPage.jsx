@@ -1,17 +1,38 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Settings, Save, Upload, Trash2, Image as ImageIcon, CheckCircle2, Eye, Building2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Settings, Save, Upload, Trash2, Image as ImageIcon, Building2, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import {
     useCompanySettings,
     useUpdateCompanySettings,
 } from '../features/settings/useSettings';
+import AccessAssignmentTab from '../features/settings/AccessAssignmentTab';
 import Button from '../components/ui/Button';
 import defaultLogo from '../images/logo.jpg';
 
 export default function SettingsPage() {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const initialTab = searchParams.get('tab') === 'access' ? 'access' : 'company';
+    const initialUserId = searchParams.get('userId') || '';
+    const [activeTab, setActiveTab] = useState(initialTab);
+
     const { data: settingsRes, isLoading } = useCompanySettings();
     const updateSettings = useUpdateCompanySettings();
     const fileInputRef = useRef(null);
+
+    useEffect(() => {
+        const paramTab = searchParams.get('tab');
+        if (paramTab === 'access') setActiveTab('access');
+        else if (paramTab === 'company') setActiveTab('company');
+    }, [searchParams]);
+
+    const handleTabSwitch = (tab) => {
+        setActiveTab(tab);
+        const next = new URLSearchParams(searchParams);
+        next.set('tab', tab);
+        if (tab !== 'access') next.delete('userId');
+        setSearchParams(next, { replace: true });
+    };
 
     const [formData, setFormData] = useState({
         companyName: 'JSS Studio',
@@ -123,19 +144,48 @@ export default function SettingsPage() {
     }
 
     return (
-        <div className="max-w-4xl mx-auto p-4 md:p-6 space-y-6">
-            <div className="flex items-center justify-between">
+        <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
                         <Settings className="text-indigo-600" />
-                        Company & Brand Settings
+                        Settings
                     </h1>
-                    <p className="text-gray-500 mt-1">
-                        Configure your company brand, logo, receipts, bills, and login page branding.
+                    <p className="text-gray-500 mt-1 text-sm">
+                        Configure company branding and assign dynamic role-based or custom module access.
                     </p>
+                </div>
+
+                {/* Settings Section Tabs */}
+                <div className="inline-flex p-1 bg-white border border-gray-200 rounded-xl shadow-sm self-start md:self-auto">
+                    <button
+                        type="button"
+                        onClick={() => handleTabSwitch('company')}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                            activeTab === 'company'
+                                ? 'bg-indigo-600 text-white shadow-sm'
+                                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
+                        }`}
+                    >
+                        <Building2 size={15} /> Company &amp; Branding
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => handleTabSwitch('access')}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                            activeTab === 'access'
+                                ? 'bg-indigo-600 text-white shadow-sm'
+                                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
+                        }`}
+                    >
+                        <ShieldCheck size={15} /> Access Assignment
+                    </button>
                 </div>
             </div>
 
+            {activeTab === 'access' ? (
+                <AccessAssignmentTab initialUserId={initialUserId} />
+            ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
                 {/* ── LOGO UPLOAD SECTION ── */}
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
@@ -365,6 +415,7 @@ export default function SettingsPage() {
                     </div>
                 </div>
             </form>
+            )}
         </div>
     );
 }

@@ -14,6 +14,8 @@
     "@hookform/resolvers": "^5.2.2",
     "@tanstack/react-query": "^5.99.2",
     "axios": "^1.15.0",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.8.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
@@ -22,6 +24,7 @@
     "react-is": "^19.3.1",
     "react-router-dom": "^7.14.1",
     "recharts": "^3.8.1",
+    "write-excel-file": "^4.1.23",
     "zod": "^4.3.6",
     "zustand": "^5.0.12"
   },

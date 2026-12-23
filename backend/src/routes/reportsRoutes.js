@@ -1,6 +1,6 @@
 import express from 'express';
 import {
-    getDashboardKpis, getRevenueChart, getTopProducts, getTopCustomers,
+    getDashboardKpis, getRevenueChart, getTopProducts, getTopCustomers, getTwoMonthComparison,
 } from '../controllers/dashboardController.js';
 import {
     getSalesSummary, getSalesByProduct, getSalesByCustomer, getSalesTrend,
@@ -49,6 +49,7 @@ router.get('/dashboard/kpis', getDashboardKpis);
 router.get('/dashboard/revenue-chart', getRevenueChart);
 router.get('/dashboard/top-products', getTopProducts);
 router.get('/dashboard/top-customers', getTopCustomers);
+router.get('/dashboard/two-month-comparison', getTwoMonthComparison);
 
 // Sales reports
 router.get('/sales/summary', getSalesSummary);

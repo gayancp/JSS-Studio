@@ -1,10 +1,14 @@
 import api from '../../api/axios';
 
 export const dashboardApi = {
-    kpis: async () => (await api.get('/reports/dashboard/kpis')).data,
-    revenueChart: async (months = 6) => (await api.get('/reports/dashboard/revenue-chart', { params: { months } })).data,
+    kpis: async (params = {}) => (await api.get('/reports/dashboard/kpis', { params })).data,
+    revenueChart: async (params = {}) => {
+        const query = typeof params === 'number' ? { months: params } : params;
+        return (await api.get('/reports/dashboard/revenue-chart', { params: query })).data;
+    },
     topProducts: async (params = {}) => (await api.get('/reports/dashboard/top-products', { params })).data,
     topCustomers: async (params = {}) => (await api.get('/reports/dashboard/top-customers', { params })).data,
+    twoMonthComparison: async (params = {}) => (await api.get('/reports/dashboard/two-month-comparison', { params })).data,
 };
 
 export const salesReportsApi = {

@@ -21,6 +21,7 @@ const invoiceLineSchema = z.object({
 export const createInvoiceSchema = z.object({
     customerId: objectId,
     invoiceType: z.enum(['standard', 'proforma', 'service']).optional(),
+    source: z.enum(['pos', 'manual', 'sales_order']).optional(),
     salesOrderIds: z.array(objectId).optional(),
     invoiceDate: z.string().optional(),
     dueDate: z.string().optional(),

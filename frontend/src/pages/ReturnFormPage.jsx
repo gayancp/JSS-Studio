@@ -65,7 +65,10 @@ export default function ReturnFormPage() {
     const customers = customersData?.data || [];
     const orders = (ordersData?.data || []).filter((o) => ['delivered', 'invoiced', 'completed'].includes(o.status));
 
-    const customerOptions = customers.map((c) => ({ value: c._id, label: `${c.displayName} (${c.customerCode})` }));
+    const customerOptions = customers.map((c) => ({
+        value: c._id,
+        label: `${c.displayName}${c.primaryContact?.phone ? ` (${c.primaryContact.phone})` : ''}`,
+    }));
 
     // Collect all items from selected orders for picking
     const availableItems = useMemo(() => {

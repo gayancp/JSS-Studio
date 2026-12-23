@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+const roleEnum = z.enum([
+    'admin', 'manager', 'accountant', 'sales_manager', 'sales_rep',
+    'warehouse_staff', 'production_staff', 'staff', 'customer', 'inventory_admin',
+]);
+
 export const registerSchema = z.object({
     firstName: z.string().min(1, 'First name is required').max(50),
     lastName: z.string().min(1, 'Last name is required').max(50),
@@ -10,10 +15,12 @@ export const registerSchema = z.object({
         .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
         .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
         .regex(/[0-9]/, 'Password must contain at least one number'),
-    role: z.enum([
-        'admin', 'manager', 'accountant', 'sales_manager', 'sales_rep', 
-        'warehouse_staff', 'production_staff', 'staff', 'customer', 'inventory_admin'
-    ]).optional(),
+    role: roleEnum.optional(),
+    additionalRoles: z.array(roleEnum).optional(),
+    accessMode: z.enum(['role', 'custom']).optional(),
+    allowedModules: z.array(z.string()).optional(),
+    nic: z.string().optional(),
+    address: z.string().optional(),
 });
 
 export const loginSchema = z.object({

@@ -38,12 +38,14 @@ export const createSalesOrderSchema = z.object({
     creditOverrideReason: z.string().optional(),
     cashReceived: z.coerce.number().min(0).optional(),
     changeReturned: z.coerce.number().min(0).optional(),
-    paymentMethod: z.enum(['cash', 'card', 'bank_transfer', 'cheque', 'other']).optional(),
+    paymentMethod: z.enum(['cash', 'card', 'bank_transfer', 'cheque', 'credit', 'other']).optional(),
     transactionReference: z.string().optional(),
     bankName: z.string().optional(),
     chequeNumber: z.string().optional(),
     chequeDate: z.string().optional(),
     bankAccountId: z.string().regex(/^[0-9a-fA-F]{24}$/).optional(),
+    smsPhone: z.string().optional(),
+    billDeliveryOption: z.enum(['print', 'sms', 'print_and_sms']).optional(),
 });
 
 export const updateSalesOrderSchema = createSalesOrderSchema.partial();

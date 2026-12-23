@@ -38,6 +38,19 @@ const userSchema = new mongoose.Schema(
             enum: ['admin', 'manager', 'accountant', 'sales_manager', 'sales_rep', 'warehouse_staff', 'production_staff', 'staff', 'customer', 'inventory_admin'],
             default: 'staff',
         },
+        additionalRoles: [{
+            type: String,
+            enum: ['admin', 'manager', 'accountant', 'sales_manager', 'sales_rep', 'warehouse_staff', 'production_staff', 'staff', 'customer', 'inventory_admin'],
+        }],
+        accessMode: {
+            type: String,
+            enum: ['role', 'custom'],
+            default: 'role',
+        },
+        allowedModules: [{
+            type: String,
+            trim: true,
+        }],
         nic: { type: String, trim: true },
         address: { type: String, trim: true },
         emergencyContact: {
